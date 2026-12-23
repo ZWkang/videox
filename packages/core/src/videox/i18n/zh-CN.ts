@@ -384,6 +384,17 @@ export const zhCN = {
   "main.service.replaceDone": "已替换 {count} 句译文",
   "main.service.shiftDone": "全片字幕已偏移 {offset}s",
   "main.service.summarizeDone": "已生成总结与 {count} 个章节",
+
+  // Software update
+  "settings.update.title": "软件更新",
+  "settings.update.currentVersion": "当前版本",
+  "settings.update.checkNow": "检查更新",
+  "settings.update.checking": "正在检查…",
+  "settings.update.upToDate": "已是最新版本",
+  "settings.update.available": "发现新版本 v{version}",
+  "settings.update.error": "检查更新失败：{reason}",
+  "settings.update.download": "前往下载",
+  "settings.update.viewRelease": "查看发布说明",
 } as const;
 
 export type MessageKey = keyof typeof zhCN;

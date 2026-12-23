@@ -395,4 +395,15 @@ export const ja: MessageDict = {
   "main.service.replaceDone": "{count} 行の訳文を置換しました",
   "main.service.shiftDone": "全字幕を {offset}s シフトしました",
   "main.service.summarizeDone": "要約と {count} 個のチャプターを生成しました",
+
+  // Software update
+  "settings.update.title": "ソフトウェアアップデート",
+  "settings.update.currentVersion": "現在のバージョン",
+  "settings.update.checkNow": "アップデートを確認",
+  "settings.update.checking": "確認中…",
+  "settings.update.upToDate": "最新バージョンです",
+  "settings.update.available": "新しいバージョン v{version} があります",
+  "settings.update.error": "確認に失敗しました：{reason}",
+  "settings.update.download": "ダウンロード",
+  "settings.update.viewRelease": "リリースノート",
 };

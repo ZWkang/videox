@@ -18,5 +18,5 @@
     "allowImportingTsExtensions": true
   },
   "include": ["apps/**/*", "packages/**/*", "scripts/**/*"],
-  "exclude": ["node_modules", "**/dist", "**/out", "apps/desktop", "packages/design"]
+  "exclude": ["node_modules", "**/dist", "**/out", "apps/desktop", "apps/web", "packages/design"]
 }

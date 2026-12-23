@@ -1,6 +1,7 @@
 import {
   CheckCircle2Icon,
   CircleDashedIcon,
+  DownloadIcon,
   ExternalLinkIcon,
   FolderOpenIcon,
   LayoutGridIcon,
@@ -12,6 +13,7 @@ import {
   Trash2Icon,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import type { UpdateCheckResult } from "../../../shared/videox-ipc";
 import {
   getUiLocaleOptions,
   type ExportFormat,
@@ -506,12 +508,38 @@ function formatDiskBytes(bytes: number): string {
   return `${(bytes / 1048576).toFixed(1)} MB`;
 }
 
-export function SettingsView({ data }: { data: VideoXSnapshot }) {
+export function SettingsView({
+  data,
+  initialUpdate,
+  onUpdateChecked,
+}: {
+  data: VideoXSnapshot;
+  initialUpdate?: UpdateCheckResult | null;
+  onUpdateChecked?: (res: UpdateCheckResult) => void;
+}) {
   const { locale, t } = useI18n();
   const { settings: s, capabilities: c, tasks } = data;
   const [tab, setTab] = useState<SettingsTab>("general");
   const [installingAsr, setInstallingAsr] = useState(false);
   const [cleaning, setCleaning] = useState<string | null>(null);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [updateResult, setUpdateResult] = useState<UpdateCheckResult | null>(initialUpdate ?? null);
+
+  useEffect(() => {
+    if (initialUpdate && !updateResult) setUpdateResult(initialUpdate);
+  }, [initialUpdate, updateResult]);
+
+  async function runCheckUpdate() {
+    if (checkingUpdate) return;
+    setCheckingUpdate(true);
+    try {
+      const res = await window.videox.checkUpdate();
+      setUpdateResult(res);
+      onUpdateChecked?.(res);
+    } finally {
+      setCheckingUpdate(false);
+    }
+  }
 
   const tabLabels: Record<SettingsTab, string> = {
     general: t("settings.tab.general"),
@@ -571,28 +599,91 @@ export function SettingsView({ data }: { data: VideoXSnapshot }) {
       <div className="min-h-0 flex-1 overflow-y-auto p-6 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         <div className="mx-auto max-w-[560px] overflow-hidden rounded-(--r-lg) bg-(--panel) ring-1 ring-(--hair)">
           {tab === "general" ? (
-            <Group title={t("settings.general.title")}>
-              <Field label={t("settings.general.appearance")}>
-                <div className="w-40">
-                  <Seg
-                    full
-                    options={["dark", "light"] as const}
-                    renderLabel={(v) =>
-                      v === "dark" ? t("settings.general.dark") : t("settings.general.light")
-                    }
-                    value={s.appearance}
-                    onChange={(appearance) => updateSettings({ appearance })}
+            <>
+              <Group title={t("settings.general.title")}>
+                <Field label={t("settings.general.appearance")}>
+                  <div className="w-40">
+                    <Seg
+                      full
+                      options={["dark", "light"] as const}
+                      renderLabel={(v) =>
+                        v === "dark" ? t("settings.general.dark") : t("settings.general.light")
+                      }
+                      value={s.appearance}
+                      onChange={(appearance) => updateSettings({ appearance })}
+                    />
+                  </div>
+                </Field>
+                <Field label={t("settings.general.language")}>
+                  <LabeledSelect
+                    value={s.locale ?? "system"}
+                    options={localeOpts}
+                    onChange={(nextLocale) => updateSettings({ locale: nextLocale })}
                   />
+                </Field>
+              </Group>
+
+              <Group
+                title={t("settings.update.title")}
+                action={
+                  <Btn onClick={() => void runCheckUpdate()}>
+                    <RotateCwIcon className={cn("size-3.5", checkingUpdate && "animate-spin")} />
+                    {checkingUpdate ? t("settings.update.checking") : t("settings.update.checkNow")}
+                  </Btn>
+                }
+              >
+                <div className="flex items-center justify-between gap-4 py-1">
+                  <div className="min-w-0">
+                    <p className="text-[12.5px] font-medium text-(--fg)">
+                      {t("settings.update.currentVersion")}
+                    </p>
+                    <p className="mt-0.5 text-[11.5px] text-(--fg)/50">
+                      {updateResult?.status === "available"
+                        ? t("settings.update.available", {
+                            version: updateResult.latestVersion ?? "",
+                          })
+                        : updateResult?.status === "up-to-date"
+                          ? t("settings.update.upToDate")
+                          : updateResult?.status === "error"
+                            ? t("settings.update.error", {
+                                reason: updateResult.error ?? "Network error",
+                              })
+                            : `v${updateResult?.currentVersion ?? "0.1.0"}`}
+                    </p>
+                  </div>
+                  <span className="shrink-0 font-mono text-[12px] text-(--fg)/65 tabular-nums">
+                    v{updateResult?.currentVersion ?? "0.1.0"}
+                  </span>
                 </div>
-              </Field>
-              <Field label={t("settings.general.language")}>
-                <LabeledSelect
-                  value={s.locale ?? "system"}
-                  options={localeOpts}
-                  onChange={(nextLocale) => updateSettings({ locale: nextLocale })}
-                />
-              </Field>
-            </Group>
+
+                {updateResult?.status === "available" ? (
+                  <div className="mt-3 rounded-(--r) bg-(--well) p-3">
+                    {updateResult.releaseNotes ? (
+                      <pre className="mb-3 max-h-32 overflow-y-auto font-sans text-[11.5px] leading-relaxed whitespace-pre-wrap text-(--fg)/75 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                        {updateResult.releaseNotes}
+                      </pre>
+                    ) : null}
+                    <div className="flex items-center gap-2">
+                      <Btn
+                        primary
+                        onClick={() =>
+                          void window.videox.openExternal(
+                            updateResult.downloadUrl ?? updateResult.releaseUrl,
+                          )
+                        }
+                      >
+                        <DownloadIcon className="size-3.5" />
+                        {t("settings.update.download")}
+                      </Btn>
+                      <Btn onClick={() => void window.videox.openExternal(updateResult.releaseUrl)}>
+                        <ExternalLinkIcon className="size-3.5" />
+                        {t("settings.update.viewRelease")}
+                      </Btn>
+                    </div>
+                  </div>
+                ) : null}
+              </Group>
+            </>
           ) : null}
 
           {tab === "downloads" ? (

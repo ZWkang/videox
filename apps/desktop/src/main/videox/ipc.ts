@@ -1,8 +1,11 @@
 import type { DownloadOptions } from "@snap/core";
 import {
+  app,
   clipboard,
   ipcMain,
+  net,
   protocol,
+  shell,
   type BrowserWindow,
   type IpcMainInvokeEvent,
 } from "electron";
@@ -15,6 +18,7 @@ import {
 import { createMediaProtocolHandler, SessionFrameStore } from "../protocol-core";
 import { VideoXPlayerWindowManager } from "./player-window";
 import { VideoXService } from "./service";
+import { checkForVideoXUpdate, isAllowedExternalUrl } from "./updater";
 
 export function registerVideoX(window: BrowserWindow) {
   let player: VideoXPlayerWindowManager | null = null;
@@ -73,6 +77,18 @@ export function registerVideoX(window: BrowserWindow) {
   );
   handle(channels.ollamaModels, (baseUrl: string) => service.ollamaModels(baseUrl));
   handle(channels.pasteClipboard, () => clipboard.readText());
+  handle(channels.checkUpdate, () =>
+    checkForVideoXUpdate({
+      currentVersion: app.getVersion(),
+      fetchImpl: (input, init) => net.fetch(input, init),
+    }),
+  );
+  handle(channels.openExternal, async (url: string) => {
+    if (typeof url !== "string" || !isAllowedExternalUrl(url)) {
+      throw new Error("仅允许打开 HTTPS 链接");
+    }
+    await shell.openExternal(url);
+  });
   handle(channels.playerOpen, (options: PlayerOpenOptions) => player!.open(options));
   handle(channels.playerState, () => player!.getState());
   handle(channels.playerUpdate, (patch: PlayerUpdatePatch) => player!.update(patch));

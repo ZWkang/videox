@@ -12,6 +12,7 @@ import {
   XIcon,
 } from "lucide-react";
 import { useEffect, useState } from "react";
+import type { UpdateCheckResult } from "../../../shared/videox-ipc";
 import {
   getUiLocaleOptions,
   type SubtitleStyle,
@@ -105,6 +106,19 @@ function VideoXDesktopShell({
   const [theaterId, setTheaterId] = useState<string | null>(null);
   const [search, setSearch] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
+  const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void window.videox
+        .checkUpdate()
+        .then((res) => {
+          if (res.status === "available") setUpdateInfo(res);
+        })
+        .catch(() => undefined);
+    }, 5000);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -402,7 +416,15 @@ function VideoXDesktopShell({
                   )}
                   strokeWidth={1.8}
                 />
-                <span>{t("app.nav.settings")}</span>
+                <span className="flex-1 truncate">{t("app.nav.settings")}</span>
+                {updateInfo?.status === "available" ? (
+                  <span
+                    className="size-2 shrink-0 rounded-full bg-(--accent)"
+                    title={t("settings.update.available", {
+                      version: updateInfo.latestVersion ?? "",
+                    })}
+                  />
+                ) : null}
               </button>
             </div>
           </aside>
@@ -427,7 +449,13 @@ function VideoXDesktopShell({
                 {module === "library" ? (
                   <LibraryView items={library} onPlay={playVideo} onSubtitles={openTheater} />
                 ) : null}
-                {module === "settings" ? <SettingsView data={data} /> : null}
+                {module === "settings" ? (
+                  <SettingsView
+                    data={data}
+                    initialUpdate={updateInfo}
+                    onUpdateChecked={setUpdateInfo}
+                  />
+                ) : null}
               </>
             )}
           </main>

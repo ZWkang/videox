@@ -387,4 +387,15 @@ export const zhTW: MessageDict = {
   "main.service.replaceDone": "已取代 {count} 句譯文",
   "main.service.shiftDone": "全片字幕已偏移 {offset}s",
   "main.service.summarizeDone": "已產生摘要與 {count} 個章節",
+
+  // Software update
+  "settings.update.title": "軟體更新",
+  "settings.update.currentVersion": "目前版本",
+  "settings.update.checkNow": "檢查更新",
+  "settings.update.checking": "正在檢查…",
+  "settings.update.upToDate": "已是最新版本",
+  "settings.update.available": "發現新版本 v{version}",
+  "settings.update.error": "檢查更新失敗：{reason}",
+  "settings.update.download": "前往下載",
+  "settings.update.viewRelease": "查看發布說明",
 };

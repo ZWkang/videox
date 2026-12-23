@@ -28,7 +28,23 @@ export const VIDEOX_IPC_CHANNELS = {
   playerMenu: "videox:player:menu",
   playerChanged: "videox:player:changed",
   windowLifecycle: "videox:window:lifecycle",
+  checkUpdate: "videox:update:check",
+  openExternal: "videox:openExternal",
 } as const;
+export interface UpdateCheckResult {
+  status: "available" | "up-to-date" | "error";
+  currentVersion: string;
+  latestVersion: string | null;
+  releaseName: string | null;
+  releaseNotes: string | null;
+  publishedAt: string | null;
+  releaseUrl: string;
+  downloadUrl: string | null;
+  assetName: string | null;
+  assetSize: number | null;
+  checkedAt: number;
+  error?: string;
+}
 export type PlayerWindowMode = "standard" | "pip";
 export interface PlayerWindowState {
   open: boolean;
@@ -120,6 +136,8 @@ export interface VideoXApi {
   ollamaModels(baseUrl: string): Promise<string[]>;
   getPathForFile(file: File): string;
   pasteClipboard(): Promise<string>;
+  checkUpdate(): Promise<UpdateCheckResult>;
+  openExternal(url: string): Promise<void>;
   onChange(listener: (snapshot: VideoXSnapshot) => void): () => void;
   onError(listener: (message: string) => void): () => void;
   onWindowLifecycle(listener: (event: WindowLifecycleEvent) => void): () => void;

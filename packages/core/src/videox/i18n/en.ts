@@ -395,4 +395,15 @@ export const en: MessageDict = {
   "main.service.replaceDone": "Replaced {count} translated lines",
   "main.service.shiftDone": "Shifted all subtitles by {offset}s",
   "main.service.summarizeDone": "Generated summary with {count} chapters",
+
+  // Software update
+  "settings.update.title": "Software Update",
+  "settings.update.currentVersion": "Current Version",
+  "settings.update.checkNow": "Check for Updates",
+  "settings.update.checking": "Checking…",
+  "settings.update.upToDate": "You're up to date",
+  "settings.update.available": "Version v{version} available",
+  "settings.update.error": "Update check failed: {reason}",
+  "settings.update.download": "Download Update",
+  "settings.update.viewRelease": "Release Notes",
 };

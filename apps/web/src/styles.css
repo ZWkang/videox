@@ -1,0 +1,23 @@
+@import "tailwindcss";
+
+:root {
+  --bg: #111216;
+  --panel: #17181d;
+  --elevated: #1d1f26;
+  --hair: rgba(255, 255, 255, 0.08);
+  --fg: #f0f1f4;
+  --muted: rgba(240, 241, 244, 0.62);
+  --accent: #7cc4ff;
+  --accent-strong: #4a90d9;
+  --primary-fg: #071829;
+  --ok: #6ad39b;
+  --warn: #f2b45a;
+}
+
+body {
+  font-family:
+    "SF Pro Display", "SF Pro Text", -apple-system, BlinkMacSystemFont, "PingFang SC",
+    "Microsoft YaHei", sans-serif;
+  background-color: var(--bg);
+  color: var(--fg);
+}

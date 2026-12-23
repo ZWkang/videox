@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { chmod, copyFile, cp, mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -18,7 +18,22 @@ const SOURCE_ELECTRON_APP = join(DESKTOP_DIR, "node_modules", "electron", "dist"
 
 const BUNDLE_ID = "com.snap.desktop";
 const APP_NAME = "snap";
-const APP_VERSION = "0.1.0";
+
+function resolveAppVersion(): string {
+  const envVer = process.env.VIDEOX_RELEASE_VERSION?.trim().replace(/^v/i, "");
+  if (envVer) return envVer;
+  try {
+    const pkg = JSON.parse(readFileSync(join(DESKTOP_DIR, "package.json"), "utf8")) as {
+      version?: string;
+    };
+    if (pkg.version && pkg.version !== "0.0.0") return pkg.version;
+  } catch {
+    // Fallback to default version
+  }
+  return "0.1.0";
+}
+
+const APP_VERSION = resolveAppVersion();
 export const SNAP_URL_SCHEME = "snap";
 export const PREFERRED_LOCAL_CERT_NAME = "Snap Local Dev";
 
