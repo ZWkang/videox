@@ -116,6 +116,94 @@ function buildFormatOptions(rawFormats: unknown): VideoFormatOption[] {
   return out;
 }
 
+function validHttpUrl(v: unknown): string | undefined {
+  if (typeof v !== "string") return undefined;
+  const trimmed = v.trim();
+  return /^https?:\/\//i.test(trimmed) ? trimmed : undefined;
+}
+
+export function pickThumbnail(info: {
+  thumbnail?: unknown;
+  thumbnails?: unknown;
+}): string | undefined {
+  const direct = validHttpUrl(info.thumbnail);
+  if (direct) return direct;
+  if (!Array.isArray(info.thumbnails)) return undefined;
+  for (let i = info.thumbnails.length - 1; i >= 0; i--) {
+    const entry = info.thumbnails[i] as { url?: unknown } | undefined;
+    const url = validHttpUrl(entry?.url);
+    if (url) return url;
+  }
+  return undefined;
+}
+
+const MAX_THUMBNAIL_BYTES = 5 * 1024 * 1024;
+
+function detectImageMime(contentType: string | null, bytes: Buffer): string | undefined {
+  const normalized = contentType?.split(";")[0]?.trim().toLowerCase();
+  if (normalized?.startsWith("image/") && normalized !== "image/svg+xml") return normalized;
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff)
+    return "image/jpeg";
+  if (
+    bytes.length >= 8 &&
+    bytes[0] === 0x89 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x4e &&
+    bytes[3] === 0x47
+  )
+    return "image/png";
+  if (
+    bytes.length >= 12 &&
+    bytes.subarray(0, 4).toString("ascii") === "RIFF" &&
+    bytes.subarray(8, 12).toString("ascii") === "WEBP"
+  )
+    return "image/webp";
+  if (bytes.length >= 6 && /^GIF8[79]a$/.test(bytes.subarray(0, 6).toString("ascii")))
+    return "image/gif";
+  return undefined;
+}
+
+export function extForImageMime(mime: string): string {
+  switch (mime) {
+    case "image/png":
+      return ".png";
+    case "image/webp":
+      return ".webp";
+    case "image/gif":
+      return ".gif";
+    default:
+      return ".jpg";
+  }
+}
+
+export async function fetchThumbnail(
+  url: string,
+  signal?: AbortSignal,
+  fetcher: (input: string, init?: RequestInit) => Promise<Response> = (input, init) =>
+    fetch(input, init),
+): Promise<{ bytes: Buffer; mime: string } | undefined> {
+  if (!/^https?:\/\//i.test(url)) return undefined;
+  const timeout = AbortSignal.timeout(5_000);
+  const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
+  try {
+    const res = await fetcher(url, {
+      signal: combined,
+      referrerPolicy: "no-referrer",
+      headers: { Accept: "image/avif,image/webp,image/png,image/jpeg,image/*;q=0.8" },
+    });
+    if (!res.ok) return undefined;
+    const len = Number(res.headers.get("content-length"));
+    if (Number.isFinite(len) && len > MAX_THUMBNAIL_BYTES) return undefined;
+    const bytes = Buffer.from(await res.arrayBuffer());
+    if (!bytes.length || bytes.length > MAX_THUMBNAIL_BYTES) return undefined;
+    const mime = detectImageMime(res.headers.get("content-type"), bytes);
+    if (!mime) return undefined;
+    return { bytes, mime };
+  } catch {
+    return undefined;
+  }
+}
+
 export async function probeUrl(
   url: string,
   rawOptions: DownloadOptions,
@@ -145,7 +233,7 @@ export async function probeUrl(
     title: info.title,
     channel: typeof info.uploader === "string" ? info.uploader : info.channel,
     duration: typeof info.duration === "number" ? info.duration : undefined,
-    thumbnail: typeof info.thumbnail === "string" ? info.thumbnail : undefined,
+    thumbnail: pickThumbnail(info),
     subLang: sub?.lang,
     subNative: sub ? sub.flag === "--write-subs" : undefined,
     formats: formats.length ? formats : [{ quality: "best", label: "最佳画质", height: 0 }],
@@ -163,6 +251,7 @@ export async function download(
   caps: BinaryCapabilities,
   signal: AbortSignal,
   update: (patch: Partial<VideoTask>) => void,
+  onThumbnail?: (url: string) => void,
 ) {
   const yt = binary(caps, "yt-dlp"),
     ffmpeg = binary(caps, "ffmpeg");
@@ -183,6 +272,8 @@ export async function download(
   );
   if (typeof info.title !== "string" || !info.title) throw new Error("yt-dlp 未返回视频标题");
   update({ title: info.title });
+  const thumb = pickThumbnail(info);
+  if (thumb) onThumbnail?.(thumb);
   await mkdir(task.dir, { recursive: true });
   if ((await realpath(task.dir)) !== task.dir) throw new Error("下载目录已被重定向");
   const subTrack = pickSubTrack(info);

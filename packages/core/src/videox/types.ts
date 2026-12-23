@@ -174,6 +174,7 @@ export interface VideoTask {
   eta?: string;
   total?: string;
   meta?: VideoMetadata;
+  hasPoster?: boolean;
   count: number;
   translated?: number;
   reviewed: number;

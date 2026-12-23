@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { access, realpath } from "node:fs/promises";
+import { access, mkdir, realpath, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import {
   BUILTIN_STYLE_PRESETS,
@@ -13,7 +13,7 @@ import {
 } from "@snap/core";
 import { homedir } from "node:os";
 import { run } from "./process";
-import { app, dialog, safeStorage, shell } from "electron";
+import { app, dialog, net, safeStorage, shell } from "electron";
 import type { VideoXCommand } from "../../shared/videox-ipc";
 import { probeBinaries } from "./binary-resolver";
 import { exportVideo, extractPoster, probeVideo, waveform } from "./ffmpeg-muxer";
@@ -24,8 +24,20 @@ import {
   testConnection,
   translate,
 } from "./llm-translator";
-import { Store, validId } from "./store";
-import { download, options, probeUrl, readSubs, subtitles } from "./ytdlp-runner";
+import { atomic, Store, validId } from "./store";
+import {
+  download,
+  extForImageMime,
+  fetchThumbnail,
+  options,
+  probeUrl,
+  readSubs,
+  subtitles,
+} from "./ytdlp-runner";
+
+const POSTER_EXTS = [".jpg", ".webp", ".png", ".gif"] as const;
+const MAX_PROBE_CACHE = 20;
+const netFetch = (input: string, init?: RequestInit) => net.fetch(input, init);
 
 function taskById(tasks: VideoTask[], id: string) {
   const task = tasks.find((t) => t.id === id);
@@ -47,6 +59,10 @@ export class VideoXService {
   private locks = new Set<string>();
   private waves = new Map<string, Promise<number[]>>();
   private posters = new Map<string, Promise<string>>();
+  private probeCache = new Map<
+    string,
+    { title: string; thumb?: { bytes: Buffer; mime: string } }
+  >();
   private outputs = new Set<string>();
   constructor(
     private emit: (snapshot: VideoXSnapshot) => void,
@@ -122,16 +138,48 @@ export class VideoXService {
       throw new Error("视频路径无效或文件已移动");
     return task.file;
   }
+  private postersDir() {
+    return join(app.getPath("userData"), "videox", "posters");
+  }
+  private async findCachedPoster(id: string) {
+    const dir = this.postersDir();
+    for (const ext of POSTER_EXTS) {
+      const candidate = join(dir, id + ext);
+      try {
+        await access(candidate);
+        return candidate;
+      } catch {
+        // try next extension
+      }
+    }
+    return null;
+  }
+  private async writePosterBytes(id: string, thumb: { bytes: Buffer; mime: string }) {
+    const dir = this.postersDir();
+    await mkdir(dir, { recursive: true });
+    const dest = join(dir, id + extForImageMime(thumb.mime));
+    await atomic(dest, (temp) => writeFile(temp, thumb.bytes));
+    return dest;
+  }
+  private async cacheRemotePoster(id: string, url: string, signal: AbortSignal) {
+    if (await this.findCachedPoster(id)) {
+      if (!this.store.state.tasks.find((t) => t.id === id)?.hasPoster) {
+        await this.patch(id, { hasPoster: true }).catch(() => {});
+      }
+      return;
+    }
+    const thumb = await fetchThumbnail(url, signal, netFetch);
+    if (!thumb || signal.aborted) return;
+    if (!this.store.state.tasks.some((t) => t.id === id)) return;
+    await this.writePosterBytes(id, thumb);
+    await this.patch(id, { hasPoster: true }).catch(() => {});
+  }
   async poster(id: string) {
     const task = this.task(id);
+    const cached = await this.findCachedPoster(id);
+    if (cached) return cached;
     if (!task.meta) throw new Error("尚未读取视频信息");
-    const dest = join(app.getPath("userData"), "videox", "posters", id + ".jpg");
-    try {
-      await access(dest);
-      return dest;
-    } catch {
-      // generate on demand
-    }
+    const dest = join(this.postersDir(), id + ".jpg");
     let result = this.posters.get(id);
     if (!result) {
       result = this.media(id)
@@ -158,10 +206,22 @@ export class VideoXService {
   cues(id: string) {
     return this.task(id).revision ? this.store.cues(id) : Promise.resolve([]);
   }
-  probe(url: string, opts: DownloadOptions) {
+  async probe(url: string, opts: DownloadOptions) {
     const trimmed = url.trim();
     if (!/^https?:\/\//i.test(trimmed)) throw new Error("请输入 http 或 https 视频链接");
-    return probeUrl(trimmed, opts, this.caps, this.shutdown.signal);
+    const res = await probeUrl(trimmed, opts, this.caps, this.shutdown.signal);
+    const thumb = res.thumbnail
+      ? await fetchThumbnail(res.thumbnail, this.shutdown.signal, netFetch)
+      : undefined;
+    if (this.probeCache.size >= MAX_PROBE_CACHE) {
+      const oldest = this.probeCache.keys().next().value;
+      if (oldest) this.probeCache.delete(oldest);
+    }
+    this.probeCache.set(trimmed, { title: res.title, thumb });
+    return {
+      ...res,
+      thumbnail: thumb ? `data:${thumb.mime};base64,${thumb.bytes.toString("base64")}` : undefined,
+    };
   }
   ollamaModels(baseUrl: string) {
     return listOllamaModels(baseUrl || this.store.state.settings.baseUrl, this.shutdown.signal);
@@ -212,10 +272,18 @@ export class VideoXService {
       await this.refresh();
     const file =
       task.file ??
-      (await download(task, this.caps, signal, (patch) => {
-        this.progress.set(id, { ...this.progress.get(id), ...patch });
-        this.changed();
-      }));
+      (await download(
+        task,
+        this.caps,
+        signal,
+        (patch) => {
+          this.progress.set(id, { ...this.progress.get(id), ...patch });
+          this.changed();
+        },
+        (thumbUrl) => {
+          void this.cacheRemotePoster(id, thumbUrl, signal);
+        },
+      ));
     const title = this.progress.get(id)?.title ?? task.title;
     this.progress.delete(id);
     await this.patch(id, { title, file, dir: dirname(file), state: "extracting_subs" });
@@ -266,25 +334,37 @@ export class VideoXService {
   }
   private async add(urls: string[], opts: DownloadOptions, local?: string) {
     const dir = this.store.state.settings.downloadDir;
+    const cachedThumbs: { id: string; thumb: { bytes: Buffer; mime: string } }[] = [];
     const tasks = urls.map((url): VideoTask => {
       if (!local && !["https:", "http:"].includes(new URL(url).protocol))
         throw new Error("仅支持 HTTP 或 HTTPS 视频链接");
       const id = randomUUID();
+      const cached = !local ? this.probeCache.get(url.trim()) : undefined;
+      if (cached?.thumb) cachedThumbs.push({ id, thumb: cached.thumb });
       return {
         id,
         url,
-        title: local ? basename(local) : url,
+        title: local ? basename(local) : (cached?.title ?? url),
         file: local,
         dir: local ? dirname(local) : join(dir, id),
         options: options(opts),
         state: "queued",
         progress: 0,
+        hasPoster: cached?.thumb ? true : undefined,
         count: 0,
         reviewed: 0,
         revision: 0,
       };
     });
     if (!tasks.length) throw new Error("请输入视频链接");
+    for (const entry of cachedThumbs) {
+      try {
+        await this.writePosterBytes(entry.id, entry.thumb);
+      } catch {
+        const target = tasks.find((t) => t.id === entry.id);
+        if (target) target.hasPoster = undefined;
+      }
+    }
     await this.store.update((d) => {
       d.tasks.unshift(...tasks);
     });
@@ -482,6 +562,9 @@ export class VideoXService {
               return;
             case "delete":
               await store.remove(id);
+              await Promise.allSettled(
+                POSTER_EXTS.map((ext) => rm(join(this.postersDir(), id + ext), { force: true })),
+              );
               break;
             case "edit": {
               if (c.revision !== task.revision) throw new Error("字幕已更新，请重新编辑");

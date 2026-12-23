@@ -148,6 +148,35 @@ function TaskRetryPanel({ task }: { task: VideoTask }) {
   );
 }
 
+function CoverImg({
+  src,
+  className,
+  loading,
+}: {
+  src?: string;
+  className: string;
+  loading?: "lazy" | "eager";
+}) {
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  if (!src || failedSrc === src) {
+    return (
+      <div className="flex size-full items-center justify-center text-white/30">
+        <FilmIcon className="size-5" strokeWidth={1.5} />
+      </div>
+    );
+  }
+  return (
+    <img
+      src={src}
+      alt=""
+      loading={loading}
+      referrerPolicy="no-referrer"
+      onError={() => setFailedSrc(src)}
+      className={className}
+    />
+  );
+}
+
 export function DownloadsView({
   data,
   open,
@@ -286,13 +315,7 @@ export function DownloadsView({
             <div className="vx-enter-panel mb-3 rounded-(--r-lg) bg-(--panel) p-3.5 ring-1 ring-(--accent)/35">
               <div className="flex gap-3.5">
                 <div className="relative h-[68px] w-[120px] shrink-0 overflow-hidden rounded-(--r-sm) bg-black">
-                  {probed.thumbnail ? (
-                    <img src={probed.thumbnail} alt="" className="size-full object-cover" />
-                  ) : (
-                    <div className="flex size-full items-center justify-center text-white/30">
-                      <FilmIcon className="size-5" />
-                    </div>
-                  )}
+                  <CoverImg src={probed.thumbnail} className="size-full object-cover" />
                   {probed.duration ? (
                     <span className="absolute right-1 bottom-1 rounded-[3px] bg-black/75 px-1 py-px font-mono text-[10px] text-white/90 tabular-nums">
                       {durationShort(probed.duration)}
@@ -418,18 +441,11 @@ export function DownloadsView({
                   >
                     {/* 16:9 Thumbnail */}
                     <div className="relative h-[52px] w-[92px] shrink-0 overflow-hidden rounded-(--r-sm) bg-black/80">
-                      {t.file && t.meta ? (
-                        <img
-                          src={poster(t.id)}
-                          alt=""
-                          loading="lazy"
-                          className="size-full object-cover"
-                        />
-                      ) : (
-                        <div className="flex size-full items-center justify-center text-white/30">
-                          <FilmIcon className="size-5" strokeWidth={1.5} />
-                        </div>
-                      )}
+                      <CoverImg
+                        src={t.hasPoster || (t.file && t.meta) ? poster(t.id) : undefined}
+                        loading="lazy"
+                        className="size-full object-cover"
+                      />
                       {t.meta ? (
                         <span className="absolute right-1 bottom-1 rounded-[3px] bg-black/75 px-1 py-px font-mono text-[10px] text-white/90 tabular-nums">
                           {durationShort(t.meta.duration)}
@@ -605,12 +621,10 @@ export function DownloadsView({
           {inspectorMode === "task" && task ? (
             <>
               <Group title="概览">
-                {task.file && task.meta ? (
-                  <img
-                    src={poster(task.id)}
-                    alt=""
-                    className="mb-3 aspect-video w-full rounded-(--r) bg-black object-cover"
-                  />
+                {task.hasPoster || (task.file && task.meta) ? (
+                  <div className="mb-3 aspect-video w-full overflow-hidden rounded-(--r) bg-black">
+                    <CoverImg src={poster(task.id)} className="size-full object-cover" />
+                  </div>
                 ) : null}
                 <p className="text-[13px] leading-snug font-medium text-(--fg)">{task.title}</p>
                 {task.url ? (
