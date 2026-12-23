@@ -1,8 +1,8 @@
 import {
   CheckCircle2Icon,
   CircleDashedIcon,
+  ExternalLinkIcon,
   FolderOpenIcon,
-  LanguagesIcon,
   LayoutGridIcon,
   ListIcon,
   PlayIcon,
@@ -12,24 +12,8 @@ import {
   Trash2Icon,
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import type {
-  ExportFormat,
-  GlossaryTerm,
-  VideoTask,
-  VideoXSettings,
-  VideoXSnapshot,
-} from "@snap/core";
-import {
-  BatchBar,
-  Btn,
-  Check,
-  Field,
-  Group,
-  IconBtn,
-  Radio,
-  Seg,
-  Toolbar,
-} from "@snap/design/pages/videox/app/kit";
+import type { ExportFormat, VideoTask, VideoXSettings, VideoXSnapshot } from "@snap/core";
+import { Btn, Field, Group, IconBtn, Radio, Seg, Toolbar } from "@snap/design/pages/videox/app/kit";
 import { cn } from "../../../../../../packages/design/src/lib/utils";
 import { durationShort, EXPORT_META, inputCls, LabeledSelect, poster, send } from "./common";
 import { Options } from "./downloads";
@@ -58,16 +42,24 @@ const TOOL_LABELS: Record<string, string> = {
   whisper: "Whisper 本地转写",
 };
 
-export function LibraryView({ items, open }: { items: VideoTask[]; open: (id: string) => void }) {
+export function LibraryView({
+  items,
+  onPlay,
+  onSubtitles,
+}: {
+  items: VideoTask[];
+  onPlay: (id: string) => void;
+  onSubtitles: (id: string) => void;
+}) {
   const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState<"全部" | "已校对" | "未校对">("全部");
+  const [filter, setFilter] = useState<"全部" | "有字幕" | "无字幕">("全部");
   const [grid, setGrid] = useState(true);
   const [confirmDelId, setConfirmDelId] = useState<string | null>(null);
 
   const shown = items.filter(
     (t) =>
       t.title.toLowerCase().includes(query.toLowerCase()) &&
-      (filter === "全部" || (filter === "已校对") === (t.count > 0 && t.reviewed === t.count)),
+      (filter === "全部" || (filter === "有字幕") === t.count > 0),
   );
 
   return (
@@ -86,7 +78,7 @@ export function LibraryView({ items, open }: { items: VideoTask[]; open: (id: st
           <Seg
             full
             value={filter}
-            options={["全部", "已校对", "未校对"] as const}
+            options={["全部", "有字幕", "无字幕"] as const}
             onChange={setFilter}
           />
         </div>
@@ -127,57 +119,59 @@ export function LibraryView({ items, open }: { items: VideoTask[]; open: (id: st
         ) : grid ? (
           <div className="grid grid-cols-[repeat(auto-fill,minmax(230px,1fr))] gap-x-4 gap-y-5">
             {shown.map((t) => {
-              const allReviewed = t.count > 0 && t.reviewed === t.count;
+              const hasBilingual = t.count > 0 && (t.translated ?? 0) > 0;
               const confirming = confirmDelId === t.id;
               return (
                 <article
                   key={t.id}
                   className="group flex min-w-0 flex-col"
-                  onDoubleClick={() => open(t.id)}
+                  onDoubleClick={() => onSubtitles(t.id)}
                 >
                   <button
                     type="button"
-                    onClick={() => open(t.id)}
-                    className="relative aspect-video w-full overflow-hidden rounded-(--r-lg) bg-black text-left outline-none ring-1 ring-(--hair) transition-all group-hover:ring-(--accent)/50"
+                    onClick={() => onSubtitles(t.id)}
+                    className="relative aspect-video w-full overflow-hidden rounded-xl bg-black text-left shadow-sm outline-none ring-1 ring-(--hair) transition-all duration-200 group-hover:-translate-y-0.5 group-hover:shadow-lg group-hover:ring-(--accent)/45"
                   >
                     <img
                       src={poster(t.id)}
                       alt=""
                       loading="lazy"
-                      className="size-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
+                      className="size-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
                     />
                     <span className="absolute inset-0 flex items-center justify-center bg-black/0 opacity-0 transition-all group-hover:bg-black/30 group-hover:opacity-100">
-                      <span className="flex size-9 items-center justify-center rounded-full bg-black/75 text-white">
+                      <span className="flex size-10 items-center justify-center rounded-full bg-black/65 text-white ring-1 ring-white/20 backdrop-blur-md">
                         <PlayIcon className="size-4 fill-current pl-0.5" />
                       </span>
                     </span>
-                    <span className="absolute right-2 bottom-2 rounded-[4px] bg-black/75 px-1.5 py-0.5 font-mono text-[10.5px] text-white/95 tabular-nums">
+                    <span className="absolute right-2 bottom-2 rounded-md bg-black/70 px-1.5 py-0.5 font-mono text-[10.5px] text-white/95 tabular-nums backdrop-blur-xs">
                       {durationShort(t.meta?.duration ?? 0)}
                     </span>
                     <span
                       className={cn(
-                        "absolute top-2 left-2 rounded-[4px] px-1.5 py-0.5 text-[10.5px] font-medium tabular-nums backdrop-blur-md",
-                        t.state === "translating"
+                        "absolute top-2 left-2 rounded-md px-2 py-0.5 text-[10.5px] font-medium tabular-nums ring-1 ring-white/10 backdrop-blur-md",
+                        t.state === "translating" || t.state === "extracting_subs"
                           ? "bg-black/70 text-(--accent)"
-                          : allReviewed
+                          : hasBilingual
                             ? "bg-black/65 text-(--ok)"
                             : "bg-black/65 text-white/90",
                       )}
                     >
-                      {t.count > 0
-                        ? t.state === "translating"
-                          ? `翻译中 ${t.translated ?? 0}/${t.count} 句`
-                          : allReviewed
-                            ? "已校对"
-                            : `已译 ${t.translated ?? 0}/${t.count} 句`
-                        : "无字幕"}
+                      {t.state === "extracting_subs"
+                        ? "生成字幕中…"
+                        : t.state === "translating"
+                          ? `翻译中 ${t.translated ?? 0}/${t.count}`
+                          : t.count > 0
+                            ? hasBilingual
+                              ? "双语字幕"
+                              : "原文字幕"
+                            : "无字幕"}
                     </span>
                   </button>
 
                   <div className="mt-2 flex items-start justify-between gap-2">
                     <button
                       type="button"
-                      onClick={() => open(t.id)}
+                      onClick={() => onSubtitles(t.id)}
                       className="min-w-0 flex-1 text-left"
                     >
                       <p className="line-clamp-1 text-[13px] font-medium text-(--fg) group-hover:text-(--accent-text)">
@@ -191,6 +185,11 @@ export function LibraryView({ items, open }: { items: VideoTask[]; open: (id: st
                     </button>
 
                     <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
+                      <IconBtn
+                        icon={ExternalLinkIcon}
+                        label="弹出独立窗口播放"
+                        onClick={() => onPlay(t.id)}
+                      />
                       <IconBtn
                         icon={FolderOpenIcon}
                         label="在访达中显示"
@@ -234,7 +233,7 @@ export function LibraryView({ items, open }: { items: VideoTask[]; open: (id: st
             {shown.map((t) => (
               <div
                 key={t.id}
-                onDoubleClick={() => open(t.id)}
+                onDoubleClick={() => onSubtitles(t.id)}
                 className="group flex items-center gap-3 rounded-(--r) px-3 py-2 transition-colors hover:bg-(--well)"
               >
                 <img
@@ -245,7 +244,7 @@ export function LibraryView({ items, open }: { items: VideoTask[]; open: (id: st
                 />
                 <button
                   type="button"
-                  onClick={() => open(t.id)}
+                  onClick={() => onSubtitles(t.id)}
                   className="min-w-0 flex-1 text-left"
                 >
                   <p className="truncate text-[13px] font-medium text-(--fg) group-hover:text-(--accent-text)">
@@ -253,11 +252,20 @@ export function LibraryView({ items, open }: { items: VideoTask[]; open: (id: st
                   </p>
                   <p className="mt-0.5 text-[11.5px] text-(--fg)/45 tabular-nums">
                     {durationShort(t.meta?.duration ?? 0)} ·{" "}
-                    {t.meta ? `${t.meta.width}×${t.meta.height}` : ""} · 已译 {t.translated ?? 0}/
-                    {t.count} · 已校对 {t.reviewed}
+                    {t.meta ? `${t.meta.width}×${t.meta.height}` : ""} ·{" "}
+                    {t.count > 0
+                      ? (t.translated ?? 0) > 0
+                        ? `双语字幕 (${t.count} 句)`
+                        : `原文字幕 (${t.count} 句)`
+                      : "无字幕"}
                   </p>
                 </button>
-                <IconBtn icon={LanguagesIcon} label="打开字幕编辑器" onClick={() => open(t.id)} />
+                <IconBtn icon={PlayIcon} label="内嵌播放与字幕" onClick={() => onSubtitles(t.id)} />
+                <IconBtn
+                  icon={ExternalLinkIcon}
+                  label="弹出独立窗口播放"
+                  onClick={() => onPlay(t.id)}
+                />
                 <IconBtn
                   icon={FolderOpenIcon}
                   label="在访达中显示"
@@ -277,160 +285,8 @@ export function LibraryView({ items, open }: { items: VideoTask[]; open: (id: st
   );
 }
 
-const saveTerms = (terms: GlossaryTerm[]) => send({ type: "terms", terms });
 const updateSettings = (settings: Partial<VideoXSettings>) =>
   void send({ type: "settings", settings });
-
-export function GlossaryView({ data, project }: { data: VideoXSnapshot; project?: VideoTask }) {
-  const { terms, tasks } = data;
-  const [source, setSource] = useState("");
-  const [target, setTarget] = useState("");
-  const [checked, setChecked] = useState<string[]>([]);
-  const [query, setQuery] = useState("");
-
-  const shown = terms.filter(
-    (t) =>
-      !query ||
-      t.source.toLowerCase().includes(query.toLowerCase()) ||
-      t.target.toLowerCase().includes(query.toLowerCase()),
-  );
-
-  async function add() {
-    const s = source.trim();
-    const t = target.trim();
-    if (!s || !t) return;
-    if (await saveTerms([{ id: crypto.randomUUID(), source: s, target: t }, ...terms])) {
-      setSource("");
-      setTarget("");
-    }
-  }
-
-  return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <Toolbar>
-        <label className="flex h-7 w-[220px] items-center gap-2 rounded-(--r) bg-(--field) px-2.5 ring-1 ring-(--hair) focus-within:ring-(--accent)">
-          <SearchIcon className="size-3.5 shrink-0 text-(--fg)/40" />
-          <input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="搜索术语或译法"
-            className="h-full flex-1 bg-transparent text-[12px] text-(--fg) outline-none placeholder:text-(--fg)/35"
-          />
-        </label>
-        <span className="ml-auto text-[11.5px] text-(--fg)/45">
-          翻译时自动注入术语表，避免专有名词译法不一致
-        </span>
-      </Toolbar>
-
-      {checked.length > 0 ? (
-        <BatchBar count={checked.length} onClear={() => setChecked([])}>
-          <Btn
-            danger
-            onClick={() => {
-              const del = new Set(checked);
-              void saveTerms(terms.filter((t) => !del.has(t.id)));
-              setChecked([]);
-            }}
-          >
-            <Trash2Icon className="size-3.5" />
-            删除所选
-          </Btn>
-        </BatchBar>
-      ) : null}
-
-      {/* Inline Add Bar */}
-      <div className="grid shrink-0 grid-cols-[28px_minmax(0,1fr)_minmax(0,1fr)_140px_72px] items-center gap-3 border-b border-(--line) bg-(--bar) px-4 py-2">
-        <PlusIcon className="size-3.5 text-(--fg)/40" />
-        <input
-          value={source}
-          onChange={(e) => setSource(e.target.value)}
-          placeholder="原文术语（如 color grading）"
-          className={inputCls}
-        />
-        <input
-          value={target}
-          onChange={(e) => setTarget(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") void add();
-          }}
-          placeholder="固定中文译法（如 调色）"
-          className={inputCls}
-        />
-        <span className="text-[11.5px] text-(--fg)/40">默认全局生效</span>
-        <Btn primary onClick={() => void add()}>
-          添加
-        </Btn>
-      </div>
-
-      {/* Table Header */}
-      <div className="grid shrink-0 grid-cols-[28px_minmax(0,1fr)_minmax(0,1fr)_140px_72px] items-center gap-3 border-b border-(--line) px-4 py-1.5 text-[11px] text-(--fg)/45">
-        <Check
-          label="全选术语"
-          checked={shown.length > 0 && checked.length === shown.length}
-          onChange={(on) => setChecked(on ? shown.map((t) => t.id) : [])}
-        />
-        <span>原文</span>
-        <span>固定译法</span>
-        <span>生效范围</span>
-        <span />
-      </div>
-
-      <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        {shown.length === 0 ? (
-          <p className="py-16 text-center text-[12.5px] text-(--fg)/45">
-            {terms.length ? "没有匹配的术语" : "在上方输入原文和译法，回车即可添加"}
-          </p>
-        ) : (
-          shown.map((t, i) => {
-            const isChecked = checked.includes(t.id);
-            const scopeTitle = t.taskId
-              ? (tasks.find((x) => x.id === t.taskId)?.title ?? "已删项目")
-              : "全局";
-            return (
-              <div
-                key={t.id}
-                className={cn(
-                  "group grid grid-cols-[28px_minmax(0,1fr)_minmax(0,1fr)_140px_72px] items-center gap-3 px-4 py-2 text-[12.5px]",
-                  isChecked ? "bg-(--sel-weak)" : i % 2 === 1 ? "bg-(--fg)/[0.015]" : "",
-                )}
-              >
-                <Check
-                  label={`选择 ${t.source}`}
-                  checked={isChecked}
-                  onChange={(on) =>
-                    setChecked((prev) => (on ? [...prev, t.id] : prev.filter((id) => id !== t.id)))
-                  }
-                />
-                <span className="truncate font-mono text-[12px] text-(--fg)/90">{t.source}</span>
-                <span className="truncate font-medium text-(--accent-text)">{t.target}</span>
-                <button
-                  type="button"
-                  title="点击切换全局 / 当前项目"
-                  onClick={() => {
-                    const nextTaskId = t.taskId ? undefined : project?.id;
-                    void saveTerms(
-                      terms.map((x) => (x.id === t.id ? { ...x, taskId: nextTaskId } : x)),
-                    );
-                  }}
-                  className="truncate text-left text-[11.5px] text-(--fg)/50 hover:text-(--fg)"
-                >
-                  {scopeTitle}
-                </button>
-                <div className="flex justify-end opacity-0 transition-opacity group-hover:opacity-100">
-                  <IconBtn
-                    icon={Trash2Icon}
-                    label="删除术语"
-                    onClick={() => void saveTerms(terms.filter((x) => x.id !== t.id))}
-                  />
-                </div>
-              </div>
-            );
-          })
-        )}
-      </div>
-    </div>
-  );
-}
 
 function ModelsSection({ value }: { value: VideoXSettings }) {
   const [provider, setProvider] = useState(value.provider);

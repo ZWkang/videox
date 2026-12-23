@@ -6,6 +6,7 @@ import {
 } from "@snap/core";
 import { TooltipProvider } from "@snap/design";
 import {
+  LayoutGridIcon,
   Maximize2Icon,
   Minimize2Icon,
   PauseIcon,
@@ -14,7 +15,6 @@ import {
   PlayIcon,
   SkipBackIcon,
   SkipForwardIcon,
-  SquarePenIcon,
   SubtitlesIcon,
   Volume2Icon,
   VolumeXIcon,
@@ -141,6 +141,16 @@ export function VideoXPlayerApp() {
     }
     return base;
   }, [playerState?.style, displayOverride]);
+
+  const adjustSubtitleSize = useCallback(
+    (delta: number) => {
+      const nextSize = Math.max(14, Math.min(48, effectiveStyle.size + delta));
+      void window.videox.player.update({
+        style: { ...effectiveStyle, size: nextSize },
+      });
+    },
+    [effectiveStyle],
+  );
 
   const currentCue = useMemo(
     () => cues.find((c) => c.start <= position && c.end > position),
@@ -384,7 +394,7 @@ export function VideoXPlayerApp() {
             {!compact ? (
               <button
                 type="button"
-                title="返回主窗口编辑字幕"
+                title="返回主窗口"
                 onClick={() => {
                   reportPlayback({ playing: false });
                   videoRef.current?.pause();
@@ -392,8 +402,8 @@ export function VideoXPlayerApp() {
                 }}
                 className="flex h-6 items-center gap-1 rounded-md bg-white/10 px-2 text-[11px] text-white/85 backdrop-blur-xs transition-colors hover:bg-white/20"
               >
-                <SquarePenIcon className="size-3" />
-                {!isPip ? <span>编辑</span> : null}
+                <LayoutGridIcon className="size-3" />
+                {!isPip ? <span>主窗口</span> : null}
               </button>
             ) : null}
 
@@ -414,9 +424,7 @@ export function VideoXPlayerApp() {
             <button
               type="button"
               title={isPip ? "展开为独立播放窗口 (P)" : "切换画中画小窗 (P)"}
-              onClick={() =>
-                void window.videox.player.update({ mode: isPip ? "standard" : "pip" })
-              }
+              onClick={() => void window.videox.player.update({ mode: isPip ? "standard" : "pip" })}
               className={cn(
                 "flex size-6 items-center justify-center rounded-md backdrop-blur-xs transition-colors",
                 isPip
@@ -542,6 +550,30 @@ export function VideoXPlayerApp() {
                     <SubtitlesIcon className="size-3" />
                     <span>{activeDisplayLabel}</span>
                   </button>
+
+                  {!subtitleHidden ? (
+                    <div className="flex h-6 items-center overflow-hidden rounded-md bg-white/12 text-[10.5px] text-white/85">
+                      <button
+                        type="button"
+                        title="缩小字幕字号"
+                        onClick={() => adjustSubtitleSize(-2)}
+                        className="h-full px-1.5 transition-colors hover:bg-white/15 hover:text-white"
+                      >
+                        A-
+                      </button>
+                      <span className="px-1 font-mono text-[10px] text-white/60 tabular-nums">
+                        {effectiveStyle.size}
+                      </span>
+                      <button
+                        type="button"
+                        title="放大字幕字号"
+                        onClick={() => adjustSubtitleSize(2)}
+                        className="h-full px-1.5 transition-colors hover:bg-white/15 hover:text-white"
+                      >
+                        A+
+                      </button>
+                    </div>
+                  ) : null}
 
                   <button
                     type="button"

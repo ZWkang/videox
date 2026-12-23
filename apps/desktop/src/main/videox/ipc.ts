@@ -1,5 +1,11 @@
 import type { DownloadOptions } from "@snap/core";
-import { clipboard, ipcMain, protocol, type BrowserWindow, type IpcMainInvokeEvent } from "electron";
+import {
+  clipboard,
+  ipcMain,
+  protocol,
+  type BrowserWindow,
+  type IpcMainInvokeEvent,
+} from "electron";
 import {
   VIDEOX_IPC_CHANNELS as channels,
   type PlayerOpenOptions,
@@ -33,7 +39,9 @@ export function registerVideoX(window: BrowserWindow) {
       return true;
     }
     const playerWc = player?.getWebContents();
-    return Boolean(playerWc && event.sender === playerWc && event.senderFrame === playerWc.mainFrame);
+    return Boolean(
+      playerWc && event.sender === playerWc && event.senderFrame === playerWc.mainFrame,
+    );
   };
 
   const stream = createMediaProtocolHandler(new SessionFrameStore(), {

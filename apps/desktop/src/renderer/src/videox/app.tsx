@@ -1,5 +1,4 @@
 import {
-  BookMarkedIcon,
   CommandIcon,
   DownloadIcon,
   LibraryIcon,
@@ -7,22 +6,21 @@ import {
   MoonIcon,
   SearchIcon,
   Settings2Icon,
-  SquarePenIcon,
   SunIcon,
   XIcon,
 } from "lucide-react";
 import { useEffect, useState } from "react";
-import type { VideoXSnapshot } from "@snap/core";
+import type { SubtitleStyle, VideoXSnapshot } from "@snap/core";
 import { Toaster, TooltipProvider } from "@snap/design";
-import { Btn, IconBtn } from "@snap/design/pages/videox/app/kit";
+import { IconBtn } from "@snap/design/pages/videox/app/kit";
 import { lookVars } from "../../../../../../packages/design/src/pages/videox/app/look";
 import { cn } from "../../../../../../packages/design/src/lib/utils";
 import { active as running, notice, poster, send } from "./common";
 import { DownloadsView } from "./downloads";
-import { EditorView } from "./editor";
-import { GlossaryView, LibraryView, SettingsView } from "./modules";
+import { LibraryView, SettingsView } from "./modules";
+import { VideoTheaterView } from "./video-theater";
 
-type Module = "editor" | "downloads" | "library" | "glossary" | "settings";
+type Module = "downloads" | "library" | "settings";
 
 function Logo() {
   return (
@@ -34,10 +32,15 @@ function Logo() {
   );
 }
 
+function playVideo(id: string, position?: number, style?: SubtitleStyle) {
+  void send({ type: "open", id });
+  void window.videox.player.open({ taskId: id, position, playing: true, style }).catch(notice);
+}
+
 export function VideoXDesktopApp() {
   const [data, setData] = useState<VideoXSnapshot>();
   const [module, setModule] = useState<Module>("downloads");
-  const [projectId, setProjectId] = useState("");
+  const [theaterId, setTheaterId] = useState<string | null>(null);
   const [search, setSearch] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
 
@@ -85,26 +88,28 @@ export function VideoXDesktopApp() {
     );
   }
 
-  const { tasks, settings, terms } = data;
+  const { tasks, settings } = data;
   const queue = tasks.filter(running);
   const library = tasks.filter((t) => t.meta && t.revision);
   const recent = library
     .filter((t) => t.opened)
     .toSorted((a, b) => (b.opened ?? 0) - (a.opened ?? 0))
     .slice(0, 4);
-  const project = library.find((t) => t.id === projectId) ?? recent[0] ?? library[0];
+  const theaterTask = theaterId ? library.find((t) => t.id === theaterId) : undefined;
 
-  const openEditor = (id: string) => {
-    setProjectId(id);
-    setModule("editor");
+  const openTheater = (id: string) => {
+    setTheaterId(id);
     void send({ type: "open", id });
   };
 
+  const switchModule = (next: Module) => {
+    setTheaterId(null);
+    setModule(next);
+  };
+
   const MODULES: readonly { id: Module; label: string; icon: LucideIcon; count?: number }[] = [
-    { id: "editor", label: "字幕编辑", icon: SquarePenIcon },
     { id: "downloads", label: "下载", icon: DownloadIcon, count: queue.length || undefined },
     { id: "library", label: "媒体库", icon: LibraryIcon, count: library.length || undefined },
-    { id: "glossary", label: "术语表", icon: BookMarkedIcon, count: terms.length || undefined },
   ];
 
   const searchItems = [
@@ -112,14 +117,14 @@ export function VideoXDesktopApp() {
       id: `mod-${m.id}`,
       group: "界面",
       label: m.label,
-      run: () => setModule(m.id),
+      run: () => switchModule(m.id),
     })),
-    { id: "mod-settings", group: "界面", label: "设置", run: () => setModule("settings") },
+    { id: "mod-settings", group: "界面", label: "设置", run: () => switchModule("settings") },
     ...library.map((t) => ({
       id: `lib-${t.id}`,
-      group: "视频项目",
+      group: "打开视频",
       label: t.title,
-      run: () => openEditor(t.id),
+      run: () => openTheater(t.id),
     })),
   ].filter((item) => !search || item.label.toLowerCase().includes(search.toLowerCase()));
 
@@ -140,21 +145,21 @@ export function VideoXDesktopApp() {
           const files = Array.from(e.dataTransfer.files);
           const paths = files.map((f) => window.videox.getPathForFile(f)).filter(Boolean);
           if (paths.length) {
-            void send({ type: "importFiles", paths, taskId: project?.id });
+            void send({ type: "importFiles", paths, taskId: theaterTask?.id });
           }
         }}
         className="relative flex h-screen w-screen flex-col overflow-hidden bg-(--bg) text-[13px] text-(--fg) select-none"
       >
         {/* Unified Desktop Titlebar */}
-        <header className="flex h-[44px] shrink-0 items-center gap-3 border-b border-(--line) bg-(--side) px-3 [-webkit-app-region:drag] [&_button]:[-webkit-app-region:no-drag]">
+        <header className="flex h-[44px] shrink-0 items-center gap-3 border-b border-(--hair) bg-(--side) px-3 [-webkit-app-region:drag] [&_button]:[-webkit-app-region:no-drag]">
           <div className="flex w-[196px] shrink-0 items-center gap-2 pl-[72px]">
             <Logo />
             <span className="text-[13.5px] font-semibold tracking-[-0.01em]">VideoX</span>
           </div>
 
           <p className="min-w-0 truncate text-[12.5px] text-(--fg)/55">
-            {module === "editor"
-              ? (project?.title ?? "字幕编辑")
+            {theaterTask
+              ? theaterTask.title
               : (MODULES.find((m) => m.id === module)?.label ?? "设置")}
           </p>
 
@@ -186,18 +191,18 @@ export function VideoXDesktopApp() {
 
         <div className="flex min-h-0 flex-1">
           {/* Left Navigation Sidebar */}
-          <aside className="flex w-[204px] shrink-0 flex-col border-r border-(--line) bg-(--side) px-2 pt-2.5 pb-2">
+          <aside className="flex w-[204px] shrink-0 flex-col border-r border-(--hair) bg-(--side) px-2.5 pt-3 pb-2.5">
             <nav className="flex flex-col gap-0.5" aria-label="主导航">
               {MODULES.map((m) => {
                 const Icon = m.icon;
-                const active = module === m.id;
+                const active = !theaterTask && module === m.id;
                 return (
                   <button
                     key={m.id}
                     type="button"
-                    onClick={() => setModule(m.id)}
+                    onClick={() => switchModule(m.id)}
                     className={cn(
-                      "flex h-[30px] w-full items-center gap-2.5 rounded-(--r) px-2.5 text-left text-[13px] transition-colors",
+                      "flex h-[32px] w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-[13px] transition-colors",
                       active
                         ? "bg-(--sel) font-medium text-(--fg)"
                         : "text-(--fg)/70 hover:bg-(--fg)/[0.05] hover:text-(--fg)",
@@ -221,19 +226,19 @@ export function VideoXDesktopApp() {
 
             {recent.length > 0 ? (
               <div className="mt-5">
-                <p className="mb-1.5 px-2.5 text-[11px] font-medium text-(--fg)/40">最近打开</p>
+                <p className="mb-1.5 px-2.5 text-[11px] font-medium text-(--fg)/40">最近播放</p>
                 <div className="flex flex-col gap-0.5">
                   {recent.map((p) => {
-                    const isCurrent = module === "editor" && p.id === project?.id;
+                    const isCurrent = p.id === theaterTask?.id;
                     return (
                       <button
                         key={p.id}
                         type="button"
-                        onClick={() => openEditor(p.id)}
+                        onClick={() => openTheater(p.id)}
                         className={cn(
-                          "flex h-[34px] w-full items-center gap-2 rounded-(--r) px-2 text-left text-[12px] transition-colors",
+                          "flex h-[36px] w-full items-center gap-2 rounded-lg px-2 text-left text-[12px] transition-colors",
                           isCurrent
-                            ? "bg-(--fg)/[0.06] text-(--fg)"
+                            ? "bg-(--sel) font-medium text-(--fg)"
                             : "text-(--fg)/65 hover:bg-(--fg)/[0.04] hover:text-(--fg)",
                         )}
                       >
@@ -277,10 +282,10 @@ export function VideoXDesktopApp() {
 
               <button
                 type="button"
-                onClick={() => setModule("settings")}
+                onClick={() => switchModule("settings")}
                 className={cn(
-                  "flex h-[30px] w-full items-center gap-2.5 rounded-(--r) px-2.5 text-left text-[13px] transition-colors",
-                  module === "settings"
+                  "flex h-[32px] w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-[13px] transition-colors",
+                  !theaterTask && module === "settings"
                     ? "bg-(--sel) font-medium text-(--fg)"
                     : "text-(--fg)/70 hover:bg-(--fg)/[0.05] hover:text-(--fg)",
                 )}
@@ -288,7 +293,9 @@ export function VideoXDesktopApp() {
                 <Settings2Icon
                   className={cn(
                     "size-4 shrink-0",
-                    module === "settings" ? "text-(--accent-text)" : "text-(--fg)/45",
+                    !theaterTask && module === "settings"
+                      ? "text-(--accent-text)"
+                      : "text-(--fg)/45",
                   )}
                   strokeWidth={1.8}
                 />
@@ -299,38 +306,27 @@ export function VideoXDesktopApp() {
 
           {/* Main Content Area */}
           <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
-            {module === "editor" ? (
-              project ? (
-                <EditorView
-                  key={project.id}
-                  task={project}
-                  settings={settings}
-                  presets={data.presets}
-                />
-              ) : (
-                <div className="m-auto flex flex-col items-center gap-3 text-center">
-                  <span className="flex size-12 items-center justify-center rounded-2xl bg-(--well) text-(--fg)/45">
-                    <SquarePenIcon className="size-5" strokeWidth={1.6} />
-                  </span>
-                  <div>
-                    <p className="text-[13.5px] font-medium text-(--fg)/85">还没有打开的视频</p>
-                    <p className="mt-1 text-[12px] text-(--fg)/45">
-                      先下载一个视频，或从本地导入视频进入双语字幕编辑
-                    </p>
-                  </div>
-                  <div className="mt-1 flex gap-2">
-                    <Btn primary onClick={() => setModule("downloads")}>
-                      前往下载
-                    </Btn>
-                    <Btn onClick={() => void send({ type: "importVideo" })}>导入本地视频</Btn>
-                  </div>
-                </div>
-              )
-            ) : null}
-            {module === "downloads" ? <DownloadsView data={data} open={openEditor} /> : null}
-            {module === "library" ? <LibraryView items={library} open={openEditor} /> : null}
-            {module === "glossary" ? <GlossaryView data={data} project={project} /> : null}
-            {module === "settings" ? <SettingsView data={data} /> : null}
+            {theaterTask ? (
+              <VideoTheaterView
+                key={theaterTask.id}
+                task={theaterTask}
+                settings={settings}
+                presets={data.presets}
+                capabilities={data.capabilities}
+                onBack={() => setTheaterId(null)}
+                onPopOut={playVideo}
+              />
+            ) : (
+              <>
+                {module === "downloads" ? (
+                  <DownloadsView data={data} onPlay={playVideo} onSubtitles={openTheater} />
+                ) : null}
+                {module === "library" ? (
+                  <LibraryView items={library} onPlay={playVideo} onSubtitles={openTheater} />
+                ) : null}
+                {module === "settings" ? <SettingsView data={data} /> : null}
+              </>
+            )}
           </main>
         </div>
 

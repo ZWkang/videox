@@ -94,9 +94,7 @@ export function SubtitleOverlay({
       className="pointer-events-none absolute inset-x-0 flex flex-col items-center text-center transition-[bottom] duration-150"
       style={{
         bottom:
-          bottomOffsetPx > 0
-            ? `calc(${style.margin}% + ${bottomOffsetPx}px)`
-            : `${style.margin}%`,
+          bottomOffsetPx > 0 ? `calc(${style.margin}% + ${bottomOffsetPx}px)` : `${style.margin}%`,
         paddingLeft: `${metrics.paddingX}px`,
         paddingRight: `${metrics.paddingX}px`,
         flexDirection: style.zhFirst ? "column" : "column-reverse",
@@ -107,8 +105,7 @@ export function SubtitleOverlay({
           style={zhStyle}
           className={cn(
             "max-w-full leading-snug break-words",
-            style.backdrop === "底条" &&
-              "rounded-[4px] bg-black/65 px-2.5 py-0.5 backdrop-blur-xs",
+            style.backdrop === "底条" && "rounded-[4px] bg-black/65 px-2.5 py-0.5 backdrop-blur-xs",
           )}
         >
           {cue.zh}
@@ -118,8 +115,7 @@ export function SubtitleOverlay({
         <p
           className={cn(
             "my-1 max-w-full break-words text-white",
-            style.backdrop === "底条" &&
-              "rounded-[4px] bg-black/65 px-2.5 py-0.5 backdrop-blur-xs",
+            style.backdrop === "底条" && "rounded-[4px] bg-black/65 px-2.5 py-0.5 backdrop-blur-xs",
             style.backdrop === "阴影" && "[text-shadow:0_1px_4px_rgba(0,0,0,0.92)]",
           )}
           style={{

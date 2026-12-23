@@ -14,6 +14,7 @@ import { run } from "./process";
 
 export function options(o: DownloadOptions): DownloadOptions {
   const { quality, format, cookies, browser, autoTranslate, asr } = o;
+  const proxy = typeof o.proxy === "string" ? o.proxy.trim() : "";
   if (
     !["best", "2160", "1440", "1080", "720", "480", "360"].includes(quality) ||
     !["mp4", "mkv"].includes(format) ||
@@ -23,7 +24,25 @@ export function options(o: DownloadOptions): DownloadOptions {
     typeof autoTranslate !== "boolean"
   )
     throw new Error("下载参数无效");
-  return { quality, format, cookies, browser, autoTranslate, asr };
+  if (proxy) {
+    let parsed: URL;
+    try {
+      parsed = new URL(proxy);
+    } catch {
+      throw new Error("代理地址格式无效，请填写如 http://127.0.0.1:7890");
+    }
+    if (!["http:", "https:", "socks5:", "socks5h:"].includes(parsed.protocol)) {
+      throw new Error("代理仅支持 http / https / socks5 协议");
+    }
+  }
+  return { quality, format, cookies, browser, autoTranslate, asr, ...(proxy ? { proxy } : {}) };
+}
+
+function siteArgs(url: string): string[] {
+  if (/(?:^|\.)bilibili\.com|^b23\.tv/i.test(new URL(url).hostname)) {
+    return ["--referer", "https://www.bilibili.com/"];
+  }
+  return [];
 }
 const SUB_PREFS = [
   "en-orig",
@@ -41,7 +60,7 @@ const SUB_PREFS = [
 
 function pickLang(map?: Record<string, unknown>) {
   if (!map || typeof map !== "object") return undefined;
-  const keys = Object.keys(map);
+  const keys = Object.keys(map).filter((k) => !/danmaku/i.test(k));
   for (const pref of SUB_PREFS) {
     const hit = keys.find((k) => k.toLowerCase() === pref.toLowerCase());
     if (hit) return hit;
@@ -123,13 +142,15 @@ export async function probeUrl(
   signal: AbortSignal,
 ): Promise<ProbeResult> {
   const yt = binary(caps, "yt-dlp");
-  const { browser, cookies } = options(rawOptions);
+  const { browser, cookies, proxy } = options(rawOptions);
   if (cookies && browser === "arc" && !caps["yt-dlp"].arc)
     throw new Error("当前 yt-dlp 不支持 Arc 登录，请选择其他浏览器");
   const args = [
     "--ignore-config",
     "--no-update",
     "--no-playlist",
+    ...(proxy ? ["--proxy", proxy] : []),
+    ...siteArgs(url),
     ...(caps["yt-dlp"].jsRuntime ? ["--js-runtimes", caps["yt-dlp"].jsRuntime] : []),
     ...(cookies ? ["--cookies-from-browser", browser] : []),
     "--dump-single-json",
@@ -166,7 +187,7 @@ export async function download(
 ) {
   const yt = binary(caps, "yt-dlp"),
     ffmpeg = binary(caps, "ffmpeg");
-  const { quality, format, browser, cookies } = options(task.options);
+  const { quality, format, browser, cookies, proxy } = options(task.options);
   if (cookies && browser === "arc" && !caps["yt-dlp"].arc)
     throw new Error("当前 yt-dlp 不支持 Arc 登录，请选择其他浏览器");
   const common = [
@@ -175,6 +196,8 @@ export async function download(
     "--no-playlist",
     "--ffmpeg-location",
     ffmpeg,
+    ...(proxy ? ["--proxy", proxy] : []),
+    ...siteArgs(task.url),
     ...(caps["yt-dlp"].jsRuntime ? ["--js-runtimes", caps["yt-dlp"].jsRuntime] : []),
     ...(cookies ? ["--cookies-from-browser", browser] : []),
   ];

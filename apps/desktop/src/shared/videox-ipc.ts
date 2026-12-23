@@ -89,6 +89,7 @@ export type VideoXCommand =
   | { type: "replaceAll"; id: string; find: string; replace: string; revision: number }
   | { type: "shiftCues"; id: string; offsetSec: number; revision: number }
   | { type: "translate"; id: string; ids?: number[] }
+  | { type: "generateSubs"; id: string; asr?: DownloadOptions["asr"]; autoTranslate?: boolean }
   | {
       type: "edit";
       id: string;

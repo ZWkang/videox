@@ -52,9 +52,7 @@ export class VideoXPlayerWindowManager {
         : !this.mainWindow.isDestroyed()
           ? this.mainWindow.getBounds()
           : undefined;
-    const display = refBounds
-      ? screen.getDisplayMatching(refBounds)
-      : screen.getPrimaryDisplay();
+    const display = refBounds ? screen.getDisplayMatching(refBounds) : screen.getPrimaryDisplay();
     return display.workArea;
   }
 
@@ -74,9 +72,9 @@ export class VideoXPlayerWindowManager {
     win.setMinimumSize(isPip ? 280 : 600, isPip ? 168 : 380);
     if (process.platform === "darwin") {
       win.setWindowButtonVisibility(!isPip);
-      win.setVisibleOnAllWorkspaces(isPip, { visibleOnFullScreen: isPip });
+      win.setVisibleOnAllWorkspaces(isPip || alwaysOnTop, { visibleOnFullScreen: isPip });
     }
-    win.setAlwaysOnTop(alwaysOnTop, isPip ? "floating" : "normal");
+    win.setAlwaysOnTop(alwaysOnTop, "floating");
     win.setAspectRatio(isPip ? this.aspectRatio : 0);
   }
 

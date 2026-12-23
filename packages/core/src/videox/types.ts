@@ -119,6 +119,7 @@ export interface DownloadOptions {
   browser: "chrome" | "safari" | "firefox" | "arc";
   autoTranslate: boolean;
   asr: "off" | "mlx_whisper" | "whisper";
+  proxy?: string;
 }
 export interface VideoFormatOption {
   quality: DownloadOptions["quality"];

@@ -27,6 +27,12 @@ import {
 import { Store, validId } from "./store";
 import { download, options, probeUrl, readSubs, subtitles } from "./ytdlp-runner";
 
+function extractHttpUrl(raw: string): string {
+  const trimmed = raw.trim();
+  const match = trimmed.match(/https?:\/\/[^\s"'<>]+/i);
+  return match ? match[0] : trimmed;
+}
+
 function taskById(tasks: VideoTask[], id: string) {
   const task = tasks.find((t) => t.id === id);
   if (!validId(id) || !task) throw new Error("任务不存在");
@@ -159,7 +165,7 @@ export class VideoXService {
     return this.task(id).revision ? this.store.cues(id) : Promise.resolve([]);
   }
   probe(url: string, opts: DownloadOptions) {
-    const trimmed = url.trim();
+    const trimmed = extractHttpUrl(url);
     if (!/^https?:\/\//i.test(trimmed)) throw new Error("请输入 http 或 https 视频链接");
     return probeUrl(trimmed, opts, this.caps, this.shutdown.signal);
   }
@@ -266,7 +272,8 @@ export class VideoXService {
   }
   private async add(urls: string[], opts: DownloadOptions, local?: string) {
     const dir = this.store.state.settings.downloadDir;
-    const tasks = urls.map((url): VideoTask => {
+    const tasks = urls.map((rawUrl): VideoTask => {
+      const url = local ? rawUrl : extractHttpUrl(rawUrl);
       if (!local && !["https:", "http:"].includes(new URL(url).protocol))
         throw new Error("仅支持 HTTP 或 HTTPS 视频链接");
       const id = randomUUID();
@@ -474,12 +481,42 @@ export class VideoXService {
               return;
             }
             case "translate":
-              if (!task.count || (!c.ids && task.count === task.reviewed) || c.ids?.length === 0)
-                throw new Error("没有需要翻译的字幕");
+              if (!task.count || c.ids?.length === 0) throw new Error("没有需要翻译的字幕");
               this.start(id, async (signal) =>
                 this.translate(id, await this.cues(id), signal, c.ids),
               );
               return;
+            case "generateSubs": {
+              const file = await this.media(id);
+              const preferredAsr =
+                c.asr ??
+                (this.caps.mlx_whisper.path
+                  ? "mlx_whisper"
+                  : this.caps.whisper.path
+                    ? "whisper"
+                    : "off");
+              this.start(id, async (signal) => {
+                if (preferredAsr !== "off" && !this.caps[preferredAsr].path) {
+                  await this.refresh();
+                }
+                const nextTask: VideoTask = {
+                  ...task,
+                  options: { ...task.options, asr: preferredAsr },
+                };
+                await this.patch(id, {
+                  state: "extracting_subs",
+                  progress: 0,
+                  error: undefined,
+                  options: nextTask.options,
+                });
+                const cues = await subtitles(nextTask, file, this.caps, signal);
+                await this.save(id, cues);
+                if (c.autoTranslate && cues.some((row) => row.en)) {
+                  await this.translate(id, cues, signal);
+                }
+              });
+              return;
+            }
             case "delete":
               await store.remove(id);
               break;
