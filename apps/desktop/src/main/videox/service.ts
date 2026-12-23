@@ -3,11 +3,14 @@ import { access, mkdir, realpath, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import {
   BUILTIN_STYLE_PRESETS,
+  isTranslationSourceLang,
+  isTranslationTargetLang,
   resegmentCues,
   shiftCues,
   type BinaryCapabilities,
   type DownloadOptions,
   type SubtitleCue,
+  type TranslationLangConfig,
   type VideoTask,
   type VideoXSnapshot,
 } from "@snap/core";
@@ -230,14 +233,24 @@ export class VideoXService {
     await this.store.saveCues(id, cues);
     this.changed();
   }
-  private async translate(id: string, cues: SubtitleCue[], signal: AbortSignal, ids?: number[]) {
+  private async translate(
+    id: string,
+    cues: SubtitleCue[],
+    signal: AbortSignal,
+    ids?: number[],
+    lang?: TranslationLangConfig,
+  ) {
     const state = this.store.state;
     const { terms, settings } = state;
+    const sourceLang = lang?.sourceLang ?? settings.sourceLang;
+    const targetLang = lang?.targetLang ?? settings.targetLang;
     await this.patch(id, {
       state: "translating",
       progress: 0,
       error: undefined,
       translationIds: ids,
+      sourceLang,
+      targetLang,
     });
     await translate(
       cues,
@@ -255,12 +268,18 @@ export class VideoXService {
         await this.store.saveCues(id, cues, remaining);
         this.changed();
       },
+      { sourceLang, targetLang },
     );
   }
   private async pipeline(id: string, signal: AbortSignal) {
     const task = this.task(id);
+    const settings = this.store.state.settings;
+    const lang: TranslationLangConfig = {
+      sourceLang: task.options.sourceLang ?? settings.sourceLang,
+      targetLang: task.options.targetLang ?? settings.targetLang,
+    };
     if (task.meta && task.revision) {
-      await this.translate(id, await this.cues(id), signal, task.translationIds);
+      await this.translate(id, await this.cues(id), signal, task.translationIds, lang);
       return;
     }
     await this.patch(id, { state: "downloading", paused: false, error: undefined, progress: 0 });
@@ -289,11 +308,11 @@ export class VideoXService {
     await this.patch(id, { title, file, dir: dirname(file), state: "extracting_subs" });
     if (task.url && basename(dirname(file)) !== id) throw new Error("下载目录无效");
     const meta = await probeVideo(file, this.caps, signal);
-    const cues = await subtitles(task, file, this.caps, signal);
+    const cues = await subtitles(task, file, this.caps, signal, lang.targetLang);
     await this.patch(id, { meta });
     await this.save(id, cues);
     if (task.options.autoTranslate && cues.some((c) => c.en))
-      await this.translate(id, cues, signal);
+      await this.translate(id, cues, signal, undefined, lang);
   }
   private start(id: string, work: (signal: AbortSignal) => Promise<void>) {
     this.shutdown.signal.throwIfAborted();
@@ -488,6 +507,8 @@ export class VideoXService {
             s = { ...prev, ...c.settings };
           if (!Number.isSafeInteger(s.batchSize) || s.batchSize < 1)
             throw new Error("批量句数须为正整数");
+          if (!isTranslationSourceLang(s.sourceLang) || !isTranslationTargetLang(s.targetLang))
+            throw new Error("翻译语言配置无效");
           const baseUrl = endpoint(s.baseUrl);
           d.settings = {
             ...prev,
@@ -498,6 +519,8 @@ export class VideoXService {
             appearance: s.appearance,
             batchSize: s.batchSize,
             exportFormat: s.exportFormat,
+            sourceLang: s.sourceLang,
+            targetLang: s.targetLang,
           };
           if (c.key !== undefined || baseUrl !== prev.baseUrl || s.provider !== prev.provider)
             store.setKey(d, c.key?.trim() ?? "");
@@ -553,13 +576,28 @@ export class VideoXService {
               });
               return;
             }
-            case "translate":
-              if (!task.count || (!c.ids && task.count === task.reviewed) || c.ids?.length === 0)
+            case "translate": {
+              if (
+                (c.sourceLang !== undefined && !isTranslationSourceLang(c.sourceLang)) ||
+                (c.targetLang !== undefined && !isTranslationTargetLang(c.targetLang))
+              )
+                throw new Error("翻译语言配置无效");
+              if (
+                !task.count ||
+                (!c.ids && !c.force && task.count === task.reviewed) ||
+                c.ids?.length === 0
+              )
                 throw new Error("没有需要翻译的字幕");
-              this.start(id, async (signal) =>
-                this.translate(id, await this.cues(id), signal, c.ids),
-              );
+              this.start(id, async (signal) => {
+                const cues = await this.cues(id);
+                const ids = c.ids ?? (c.force ? cues.map((row) => row.id) : undefined);
+                await this.translate(id, cues, signal, ids, {
+                  sourceLang: c.sourceLang,
+                  targetLang: c.targetLang,
+                });
+              });
               return;
+            }
             case "delete":
               await store.remove(id);
               await Promise.allSettled(

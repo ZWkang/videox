@@ -11,6 +11,7 @@ import {
   fetchThumbnail,
   options,
   parseProgress,
+  pickSubTrack,
   pickThumbnail,
   readSubs,
 } from "./ytdlp-runner";
@@ -157,4 +158,49 @@ test("fetchThumbnail enforces no-referrer, image validation, and graceful fallba
     throw new Error("network down");
   });
   assert.equal(failed, undefined);
+});
+
+test("store backfills default translation languages and validates download language options", async () => {
+  const dir = await directory();
+  await writeFile(
+    join(dir, "state.json"),
+    JSON.stringify({
+      tasks: [],
+      terms: [],
+      settings: {
+        appearance: "dark",
+        downloadDir: dir,
+        quality: "1080",
+        format: "mp4",
+        cookies: false,
+        browser: "chrome",
+        asr: "off",
+        autoTranslate: false,
+        exportFormat: "mkv",
+        provider: "DeepSeek",
+        model: "deepseek-chat",
+        baseUrl: "https://api.deepseek.com/v1",
+        hasApiKey: false,
+        keyPreview: "",
+        batchSize: 25,
+      },
+    }),
+  );
+  const store = new Store(dir, vault);
+  await store.init(dir);
+  assert.equal(store.state.settings.sourceLang, "auto");
+  assert.equal(store.state.settings.targetLang, "zh-CN");
+
+  const valid = options({
+    ...store.state.settings,
+    sourceLang: "ja",
+    targetLang: "en",
+  });
+  assert.equal(valid.sourceLang, "ja");
+  assert.equal(valid.targetLang, "en");
+  assert.throws(() => options({ ...store.state.settings, targetLang: "auto" as unknown as "en" }));
+  assert.deepEqual(pickSubTrack({ subtitles: { en: [], ko: [] } }, "ko"), {
+    flag: "--write-subs",
+    lang: "ko",
+  });
 });

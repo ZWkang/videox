@@ -1,5 +1,11 @@
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue, toast } from "@snap/design";
-import type { ExportFormat, VideoTask } from "@snap/core";
+import {
+  TRANSLATION_LANGUAGES,
+  type ExportFormat,
+  type TranslationSourceLang,
+  type TranslationTargetLang,
+  type VideoTask,
+} from "@snap/core";
 import type { VideoXCommand } from "../../../shared/videox-ipc";
 import { cn } from "../../../../../../packages/design/src/lib/utils";
 
@@ -73,6 +79,14 @@ export function durationShort(n: number) {
     ? `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`
     : `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
 }
+
+export const SOURCE_LANG_OPTS: readonly { value: TranslationSourceLang; label: string }[] = [
+  { value: "auto", label: "自动识别" },
+  ...TRANSLATION_LANGUAGES.map((l) => ({ value: l.code, label: l.label })),
+];
+
+export const TARGET_LANG_OPTS: readonly { value: TranslationTargetLang; label: string }[] =
+  TRANSLATION_LANGUAGES.map((l) => ({ value: l.code, label: l.label }));
 
 export const EXPORT_META: readonly { id: ExportFormat; title: string; hint: string }[] = [
   { id: "mkv", title: "MKV 无损软封装", hint: "0 重编码，保留原画质与可切换中英双轨" },

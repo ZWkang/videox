@@ -11,6 +11,7 @@ import {
 } from "./subtitle-codec";
 import {
   batches,
+  detectSubtitleLanguage,
   parseSummary,
   parseTranslation,
   summaryPrompt,
@@ -123,4 +124,44 @@ test("shiftCues and clipCues adjust timestamps safely", () => {
   const clipped = clipCues(rows, 4, 10);
   expect(clipped).toHaveLength(1);
   expect(clipped[0]).toMatchObject({ id: 1, start: 1, end: 4, zh: "乙" });
+});
+
+test("translationPrompt and summaryPrompt support multi-language targeting and auto-detect", () => {
+  const b = batches([cue])[0]!;
+  const autoZh = translationPrompt(b, []);
+  expect(autoZh).toContain("自动识别");
+  expect(autoZh).toContain("简体中文");
+
+  const jaToEn = translationPrompt(b, [], { sourceLang: "ja", targetLang: "en" });
+  expect(jaToEn).toContain("日本語（日语）");
+  expect(jaToEn).toContain("English");
+  expect(jaToEn).not.toContain("自动识别");
+
+  const autoJa = translationPrompt(b, [], { sourceLang: "auto", targetLang: "ja" });
+  expect(autoJa).toContain("自动识别");
+  expect(autoJa).toContain("日本語");
+
+  expect(parseTranslation('[{"id":1,"translation":"Bonjour"}]', [cue]).get(1)).toBe("Bonjour");
+  expect(summaryPrompt("Winter Film", [cue], "ja")).toContain("日本語");
+});
+
+test("detectSubtitleLanguage identifies common scripts and languages", () => {
+  expect(detectSubtitleLanguage([{ en: "今日はいい天気ですね。" }])).toBe("ja");
+  expect(detectSubtitleLanguage([{ en: "안녕하세요 반갑습니다." }])).toBe("ko");
+  expect(detectSubtitleLanguage([{ en: "Привет, как дела сегодня?" }])).toBe("ru");
+  expect(detectSubtitleLanguage([{ en: "مرحبا بكم في هذا الفيديو" }])).toBe("ar");
+  expect(detectSubtitleLanguage([{ en: "这是一个简体中文的测试字幕句子。" }])).toBe("zh-CN");
+  expect(detectSubtitleLanguage([{ en: "這是一個繁體中文的測試字幕，我們來看看這個結果。" }])).toBe(
+    "zh-TW",
+  );
+  expect(detectSubtitleLanguage([{ en: "This is a simple English sentence for testing." }])).toBe(
+    "en",
+  );
+  expect(
+    detectSubtitleLanguage([{ en: "Bonjour, c'est une très bonne vidéo pour nous tous." }]),
+  ).toBe("fr");
+  expect(
+    detectSubtitleLanguage([{ en: "Das ist eine sehr gute Erklärung für die Prüfung." }]),
+  ).toBe("de");
+  expect(detectSubtitleLanguage([{ en: "   " }])).toBeUndefined();
 });

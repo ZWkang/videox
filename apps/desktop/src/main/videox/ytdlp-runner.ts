@@ -2,10 +2,15 @@ import { mkdir, mkdtemp, readFile, readdir, realpath, rm } from "node:fs/promise
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import {
+  DEFAULT_TARGET_LANG,
+  isTranslationSourceLang,
+  isTranslationTargetLang,
   parseSubtitles,
   type BinaryCapabilities,
   type DownloadOptions,
   type ProbeResult,
+  type TranslationSourceLang,
+  type TranslationTargetLang,
   type VideoFormatOption,
   type VideoTask,
 } from "@snap/core";
@@ -13,17 +18,28 @@ import { binary } from "./binary-resolver";
 import { run } from "./process";
 
 export function options(o: DownloadOptions): DownloadOptions {
-  const { quality, format, cookies, browser, autoTranslate, asr } = o;
+  const { quality, format, cookies, browser, autoTranslate, asr, sourceLang, targetLang } = o;
   if (
     !["best", "2160", "1440", "1080", "720", "480", "360"].includes(quality) ||
     !["mp4", "mkv"].includes(format) ||
     !["chrome", "safari", "firefox", "arc"].includes(browser) ||
     !["off", "whisper", "mlx_whisper"].includes(asr) ||
     typeof cookies !== "boolean" ||
-    typeof autoTranslate !== "boolean"
+    typeof autoTranslate !== "boolean" ||
+    (sourceLang !== undefined && !isTranslationSourceLang(sourceLang)) ||
+    (targetLang !== undefined && !isTranslationTargetLang(targetLang))
   )
     throw new Error("下载参数无效");
-  return { quality, format, cookies, browser, autoTranslate, asr };
+  return {
+    quality,
+    format,
+    cookies,
+    browser,
+    autoTranslate,
+    asr,
+    ...(sourceLang !== undefined ? { sourceLang } : {}),
+    ...(targetLang !== undefined ? { targetLang } : {}),
+  };
 }
 const SUB_PREFS = [
   "en-orig",
@@ -37,25 +53,51 @@ const SUB_PREFS = [
   "zh-Hant",
   "zh-TW",
   "zh",
+  "ko-orig",
+  "ko",
+  "fr-orig",
+  "fr",
+  "de-orig",
+  "de",
+  "es-orig",
+  "es",
+  "ru-orig",
+  "ru",
+  "pt-orig",
+  "pt",
+  "ar-orig",
+  "ar",
 ] as const;
 
-function pickLang(map?: Record<string, unknown>) {
+function sourceLangPrefs(sourceLang?: TranslationSourceLang): string[] {
+  if (!sourceLang || sourceLang === "auto") return [...SUB_PREFS];
+  if (sourceLang === "zh-CN") return ["zh-Hans", "zh-CN", "zh", "zh-Hant", "zh-TW", ...SUB_PREFS];
+  if (sourceLang === "zh-TW") return ["zh-Hant", "zh-TW", "zh", "zh-Hans", "zh-CN", ...SUB_PREFS];
+  return [`${sourceLang}-orig`, sourceLang, ...SUB_PREFS];
+}
+
+function pickLang(map?: Record<string, unknown>, sourceLang?: TranslationSourceLang) {
   if (!map || typeof map !== "object") return undefined;
   const keys = Object.keys(map);
-  for (const pref of SUB_PREFS) {
+  for (const pref of sourceLangPrefs(sourceLang)) {
     const hit = keys.find((k) => k.toLowerCase() === pref.toLowerCase());
     if (hit) return hit;
   }
-  return keys.find((k) => /^(en|ja|zh)(-[A-Z]{2}|-orig|-Hans|-Hant)?$/i.test(k));
+  return keys.find((k) =>
+    /^(en|ja|zh|ko|fr|de|es|ru|pt|ar)(-[A-Z]{2}|-orig|-Hans|-Hant)?$/i.test(k),
+  );
 }
 
-export function pickSubTrack(info: {
-  subtitles?: Record<string, unknown>;
-  automatic_captions?: Record<string, unknown>;
-}): { flag: "--write-subs" | "--write-auto-subs"; lang: string } | undefined {
-  const native = pickLang(info.subtitles);
+export function pickSubTrack(
+  info: {
+    subtitles?: Record<string, unknown>;
+    automatic_captions?: Record<string, unknown>;
+  },
+  sourceLang?: TranslationSourceLang,
+): { flag: "--write-subs" | "--write-auto-subs"; lang: string } | undefined {
+  const native = pickLang(info.subtitles, sourceLang);
   if (native) return { flag: "--write-subs", lang: native };
-  const auto = pickLang(info.automatic_captions);
+  const auto = pickLang(info.automatic_captions, sourceLang);
   if (auto) return { flag: "--write-auto-subs", lang: auto };
   return undefined;
 }
@@ -276,7 +318,7 @@ export async function download(
   if (thumb) onThumbnail?.(thumb);
   await mkdir(task.dir, { recursive: true });
   if ((await realpath(task.dir)) !== task.dir) throw new Error("下载目录已被重定向");
-  const subTrack = pickSubTrack(info);
+  const subTrack = pickSubTrack(info, task.options.sourceLang);
   const subArgs = subTrack
     ? [subTrack.flag, "--sub-langs", subTrack.lang, "--sub-format", "vtt/srt"]
     : [];
@@ -337,18 +379,28 @@ export async function subtitles(
   file: string,
   caps: BinaryCapabilities,
   signal: AbortSignal,
+  targetLang: TranslationTargetLang = DEFAULT_TARGET_LANG,
 ) {
   const names = task.url ? await readdir(task.dir) : [];
   const native = names
-    .filter((n) => /^source\.(en|ja|zh)[\w.-]*\.(vtt|srt)$/i.test(n))
+    .filter((n) => /^source\.(en|ja|zh|ko|fr|de|es|ru|pt|ar)[\w.-]*\.(vtt|srt)$/i.test(n))
     .toSorted((a, b) => a.length - b.length);
-  for (const lang of ["en", "ja", "zh"]) {
-    const name = native.find((n) => n.startsWith("source." + lang));
+  const langOrder = ["en", "ja", "zh", "ko", "fr", "de", "es", "ru", "pt", "ar"];
+  if (task.options.sourceLang && task.options.sourceLang !== "auto") {
+    const base = task.options.sourceLang.split("-")[0]!;
+    const idx = langOrder.indexOf(base);
+    if (idx > 0) {
+      langOrder.splice(idx, 1);
+      langOrder.unshift(base);
+    }
+  }
+  for (const lang of langOrder) {
+    const name = native.find((n) => n.toLowerCase().startsWith("source." + lang));
     if (name) {
       const path = await realpath(join(task.dir, name));
       if (dirname(path) !== (await realpath(task.dir))) throw new Error("字幕路径无效");
       const cues = await readSubs(path);
-      if (lang === "zh")
+      if (lang === "zh" && targetLang === "zh-CN")
         for (const c of cues) {
           c.zh = c.en;
           c.en = "";

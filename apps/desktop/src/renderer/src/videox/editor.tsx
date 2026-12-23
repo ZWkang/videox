@@ -34,9 +34,13 @@ import {
 import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   defaultStyle,
+  detectSubtitleLanguage,
+  getTranslationLangLabel,
   type StylePreset,
   type SubtitleCue as Cue,
   type SubtitleStyle,
+  type TranslationSourceLang,
+  type TranslationTargetLang,
   type VideoTask,
   type VideoXSettings,
 } from "@snap/core";
@@ -66,9 +70,12 @@ import {
   EXPORT_META,
   formatError,
   inputCls,
+  LabeledSelect,
   media,
   notice,
   send,
+  SOURCE_LANG_OPTS,
+  TARGET_LANG_OPTS,
   time,
 } from "./common";
 import { SubtitleOverlay, useContainerSize } from "./subtitle-overlay";
@@ -136,6 +143,17 @@ export function EditorView({
   const [tab, setTab] = useState<InspectorTab>("样式");
   const [cueFilter, setCueFilter] = useState<CueFilter>("全部");
   const [presetName, setPresetName] = useState("");
+  const [sourceLang, setSourceLang] = useState<TranslationSourceLang>(
+    () => task.sourceLang ?? settings.sourceLang,
+  );
+  const [targetLang, setTargetLang] = useState<TranslationTargetLang>(
+    () => task.targetLang ?? settings.targetLang,
+  );
+
+  useEffect(() => {
+    setSourceLang(task.sourceLang ?? settings.sourceLang);
+    setTargetLang(task.targetLang ?? settings.targetLang);
+  }, [id, task.sourceLang, task.targetLang, settings.sourceLang, settings.targetLang]);
 
   // Segment clip export
   const [clipEnabled, setClipEnabled] = useState(false);
@@ -445,7 +463,11 @@ export function EditorView({
     void send({ type: "splitCue", id, cueId: target.id, splitAt, revision });
   };
 
-  const retranslate = (ids?: number[]) => void send({ type: "translate", id, ids });
+  const detectedSourceLang = useMemo(() => detectSubtitleLanguage(rows), [rows]);
+  const effectiveTaskTargetLang = task.targetLang ?? settings.targetLang;
+  const targetLangChanged = Boolean(effectiveTaskTargetLang !== targetLang && translatedCount > 0);
+  const retranslate = (ids?: number[], force?: boolean) =>
+    void send({ type: "translate", id, ids, sourceLang, targetLang, force });
 
   const commitEdit = (cueId: number) => {
     setEditing(null);
@@ -1214,40 +1236,77 @@ export function EditorView({
             ) : null}
 
             {tab === "翻译" ? (
-              <Group title="当前翻译配置">
-                <KeyValue
-                  rows={[
-                    ["服务商", settings.provider],
-                    ["模型", settings.model],
-                    ["批次大小", `${settings.batchSize} 句 / 批`],
-                    ["上下文", "前 3 句滑动窗口"],
-                  ]}
-                />
-                <p className="mt-3 text-[11.5px] leading-relaxed text-(--fg)/45">
-                  自动套用全局与本项目术语表，已标记「已校对」的句子不会被覆盖。
-                </p>
-                <div className="mt-3.5 flex flex-col gap-2">
-                  <Btn primary className="w-full" onClick={() => retranslate()}>
-                    <RotateCwIcon className="size-3.5" />
-                    翻译所有未校对句子
-                  </Btn>
-                  {selection.length > 0 ? (
-                    <Btn className="w-full" onClick={() => retranslate(selection)}>
-                      重译已选 {selection.length} 句
-                    </Btn>
+              <>
+                <Group title="翻译语言">
+                  <Field
+                    label="源语言"
+                    hint={
+                      sourceLang === "auto" && detectedSourceLang
+                        ? `识别：${getTranslationLangLabel(detectedSourceLang)}`
+                        : undefined
+                    }
+                  >
+                    <LabeledSelect
+                      value={sourceLang}
+                      options={SOURCE_LANG_OPTS}
+                      onChange={setSourceLang}
+                    />
+                  </Field>
+                  <Field label="目标语言">
+                    <LabeledSelect
+                      value={targetLang}
+                      options={TARGET_LANG_OPTS}
+                      onChange={setTargetLang}
+                    />
+                  </Field>
+                  {task.targetLang ? (
+                    <p className="mt-2 text-[11px] text-(--fg)/45">
+                      当前译文语言：{getTranslationLangLabel(task.targetLang)}
+                    </p>
                   ) : null}
-                  {cue ? (
-                    <Btn className="w-full" onClick={() => retranslate([cue.id])}>
-                      重译当前句 (#{cue.id})
+                </Group>
+
+                <Group title="当前翻译配置">
+                  <KeyValue
+                    rows={[
+                      ["服务商", settings.provider],
+                      ["模型", settings.model],
+                      ["批次大小", `${settings.batchSize} 句 / 批`],
+                      ["上下文", "前 3 句滑动窗口"],
+                    ]}
+                  />
+                  <p className="mt-3 text-[11.5px] leading-relaxed text-(--fg)/45">
+                    自动套用全局与本项目术语表，已标记「已校对」的句子不会被覆盖（切换目标语言后可全量重译）。
+                  </p>
+                  <div className="mt-3.5 flex flex-col gap-2">
+                    <Btn
+                      primary
+                      className="w-full"
+                      onClick={() => retranslate(undefined, targetLangChanged)}
+                    >
+                      <RotateCwIcon className="size-3.5" />
+                      {targetLangChanged
+                        ? `全部重译为 ${getTranslationLangLabel(targetLang)}`
+                        : "翻译所有未校对句子"}
                     </Btn>
-                  ) : null}
-                </div>
-                {task.error ? (
-                  <div className="mt-3 rounded-(--r) bg-(--danger)/10 p-2.5 text-[11.5px] leading-relaxed text-(--danger) break-words">
-                    {formatError(task.error)}
+                    {selection.length > 0 ? (
+                      <Btn className="w-full" onClick={() => retranslate(selection)}>
+                        重译已选 {selection.length} 句
+                      </Btn>
+                    ) : null}
+                    {cue ? (
+                      <Btn className="w-full" onClick={() => retranslate([cue.id])}>
+                        重译当前句 (#{cue.id})
+                      </Btn>
+                    ) : null}
                   </div>
-                ) : null}
-              </Group>
+                  {task.error ? (
+                    <div className="mt-3 rounded-(--r) bg-(--danger)/10 p-2.5 text-[11.5px] leading-relaxed text-(--danger) break-words">
+                      {formatError(task.error)}
+                    </div>
+                  ) : null}
+                </Group>
+              </>
             ) : null}
 
             {tab === "总结" ? (

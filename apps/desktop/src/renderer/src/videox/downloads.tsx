@@ -18,7 +18,14 @@ import {
   XIcon,
 } from "lucide-react";
 import { useMemo, useState } from "react";
-import type { DownloadOptions, ProbeResult, VideoTask, VideoXSnapshot } from "@snap/core";
+import {
+  DEFAULT_SOURCE_LANG,
+  DEFAULT_TARGET_LANG,
+  type DownloadOptions,
+  type ProbeResult,
+  type VideoTask,
+  type VideoXSnapshot,
+} from "@snap/core";
 import {
   Btn,
   Field,
@@ -29,7 +36,17 @@ import {
   Toolbar,
 } from "@snap/design/pages/videox/app/kit";
 import { cn } from "../../../../../../packages/design/src/lib/utils";
-import { active, durationShort, formatError, LabeledSelect, notice, poster, send } from "./common";
+import {
+  active,
+  durationShort,
+  formatError,
+  LabeledSelect,
+  notice,
+  poster,
+  send,
+  SOURCE_LANG_OPTS,
+  TARGET_LANG_OPTS,
+} from "./common";
 
 type QueueFilter = "全部" | "进行中" | "已完成" | "需处理";
 
@@ -106,6 +123,24 @@ export function Options({
           onChange={(autoTranslate) => change({ autoTranslate })}
         />
       </Field>
+      {value.autoTranslate ? (
+        <>
+          <Field label="源语言">
+            <LabeledSelect
+              value={value.sourceLang ?? DEFAULT_SOURCE_LANG}
+              options={SOURCE_LANG_OPTS}
+              onChange={(sourceLang) => change({ sourceLang })}
+            />
+          </Field>
+          <Field label="目标语言">
+            <LabeledSelect
+              value={value.targetLang ?? DEFAULT_TARGET_LANG}
+              options={TARGET_LANG_OPTS}
+              onChange={(targetLang) => change({ targetLang })}
+            />
+          </Field>
+        </>
+      ) : null}
       <Field label="登录态">
         <Toggle checked={value.cookies} onChange={(cookies) => change({ cookies })} />
         <LabeledSelect
@@ -377,6 +412,15 @@ export function DownloadsView({
                           onChange={(autoTranslate) => setOpts({ ...opts, autoTranslate })}
                         />
                       </label>
+                      {opts.autoTranslate ? (
+                        <div className="w-[132px]">
+                          <LabeledSelect
+                            value={opts.targetLang ?? settings.targetLang}
+                            options={TARGET_LANG_OPTS}
+                            onChange={(targetLang) => setOpts({ ...opts, targetLang })}
+                          />
+                        </div>
+                      ) : null}
                       <div className="w-[124px]">
                         <LabeledSelect
                           value={opts.format}
