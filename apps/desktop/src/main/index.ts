@@ -1,4 +1,5 @@
 import { fileURLToPath } from "node:url";
+import { createTranslator, resolveUiLocale } from "@snap/core";
 import { app, BrowserWindow, dialog, Menu, nativeImage, protocol, Tray } from "electron";
 import { VIDEOX_IPC_CHANNELS } from "../shared/videox-ipc";
 import { registerVideoX } from "./videox/ipc";
@@ -57,25 +58,29 @@ async function launch() {
     const empty = nativeImage.createEmpty();
     tray = new Tray(empty);
     tray.setTitle("VX");
-    tray.setToolTip("VideoX — 视频下载与双语字幕");
     const refreshTrayMenu = () => {
       if (!tray) return;
       const snap = service.snapshot();
+      const t = createTranslator(resolveUiLocale(snap.settings.locale, app.getLocale()));
       const runningCount = snap.tasks.filter(
-        (t) => !t.paused && !["done", "error", "cancelled"].includes(t.state),
+        (task) => !task.paused && !["done", "error", "cancelled"].includes(task.state),
       ).length;
       tray.setTitle(runningCount > 0 ? `VX · ${runningCount}` : "VX");
+      tray.setToolTip(t("main.tray.tooltip"));
       tray.setContextMenu(
         Menu.buildFromTemplate([
           {
-            label: runningCount > 0 ? `进行中：${runningCount} 个任务` : "当前空闲",
+            label:
+              runningCount > 0
+                ? t("main.tray.running", { count: runningCount })
+                : t("main.tray.idle"),
             enabled: false,
           },
           { type: "separator" },
-          { label: "显示 VideoX 窗口", click: show },
+          { label: t("main.tray.show"), click: show },
           { type: "separator" },
           {
-            label: "退出 VideoX",
+            label: t("main.tray.quit"),
             click: () => {
               app.quit();
             },

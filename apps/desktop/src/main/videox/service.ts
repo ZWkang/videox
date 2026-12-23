@@ -3,12 +3,17 @@ import { access, mkdir, readdir, realpath, rm, stat, writeFile } from "node:fs/p
 import { basename, dirname, join, resolve } from "node:path";
 import {
   BUILTIN_STYLE_PRESETS,
+  createTranslator,
+  DEFAULT_UI_LOCALE,
   isTranslationSourceLang,
   isTranslationTargetLang,
+  isUiLocalePreference,
   resegmentCues,
+  resolveUiLocale,
   shiftCues,
   type BinaryCapabilities,
   type DownloadOptions,
+  type MessageKey,
   type SubtitleCue,
   type TranslationLangConfig,
   type VideoTask,
@@ -77,6 +82,11 @@ export class VideoXService {
     private emit: (snapshot: VideoXSnapshot) => void,
     private report: (message: string) => void,
   ) {}
+  private t(key: MessageKey, params?: Record<string, string | number>) {
+    const pref = this.store.state?.settings.locale ?? DEFAULT_UI_LOCALE;
+    const locale = resolveUiLocale(pref, app.getLocale());
+    return createTranslator(locale)(key, params);
+  }
   async init() {
     await this.store.init(join(app.getPath("downloads"), "VideoX"));
     if (this.store.state.tasks.some(active))
@@ -84,7 +94,7 @@ export class VideoXService {
         for (const t of d.tasks)
           if (active(t)) {
             t.state = "error";
-            t.error = "任务中断，请重试";
+            t.error = this.t("main.service.interrupted");
           }
       });
     await this.refresh();
@@ -412,7 +422,12 @@ export class VideoXService {
           filePaths: [file],
         } = await dialog.showOpenDialog({
           properties: ["openFile"],
-          filters: [{ name: "视频", extensions: ["mp4", "mov", "mkv", "webm", "m4v"] }],
+          filters: [
+            {
+              name: this.t("main.dialog.videoFilter"),
+              extensions: ["mp4", "mov", "mkv", "webm", "m4v"],
+            },
+          ],
         });
         if (file) await this.add([""], store.state.settings, await realpath(file));
         return;
@@ -493,8 +508,8 @@ export class VideoXService {
         await this.refresh();
         this.changed();
         return this.caps.mlx_whisper.path
-          ? "mlx-whisper 安装完成并已就绪"
-          : "安装命令已执行，请点击重新检测确认路径";
+          ? this.t("main.service.mlxReady")
+          : this.t("main.service.mlxRecheck");
       }
       case "chooseDownloadDir": {
         const {
@@ -536,7 +551,9 @@ export class VideoXService {
           this.posters.clear();
           this.changed();
           const mb = (bytes / 1048576).toFixed(1);
-          return removed > 0 ? `已清理 ${removed} 张封面缓存（释放 ${mb} MB）` : "封面缓存已为空";
+          return removed > 0
+            ? this.t("main.service.cleanupPostersDone", { count: removed, mb })
+            : this.t("main.service.cleanupPostersEmpty");
         }
         if (c.scope === "failed") {
           const targets = store.state.tasks.filter(
@@ -550,8 +567,8 @@ export class VideoXService {
           }
           this.changed();
           return targets.length > 0
-            ? `已清理 ${targets.length} 条失败或已取消记录`
-            : "没有需要清理的失败记录";
+            ? this.t("main.service.cleanupFailedDone", { count: targets.length })
+            : this.t("main.service.cleanupFailedEmpty");
         }
         if (c.scope === "missing") {
           const targets: VideoTask[] = [];
@@ -571,8 +588,8 @@ export class VideoXService {
           }
           this.changed();
           return targets.length > 0
-            ? `已清理 ${targets.length} 条本地文件已失效的记录`
-            : "所有本地视频文件均正常存在";
+            ? this.t("main.service.cleanupMissingDone", { count: targets.length })
+            : this.t("main.service.cleanupMissingEmpty");
         }
         return;
       }
@@ -584,6 +601,7 @@ export class VideoXService {
             throw new Error("批量句数须为正整数");
           if (!isTranslationSourceLang(s.sourceLang) || !isTranslationTargetLang(s.targetLang))
             throw new Error("翻译语言配置无效");
+          const locale = isUiLocalePreference(s.locale) ? s.locale : DEFAULT_UI_LOCALE;
           const baseUrl = endpoint(s.baseUrl);
           d.settings = {
             ...prev,
@@ -592,6 +610,7 @@ export class VideoXService {
             provider: s.provider,
             model: s.model,
             appearance: s.appearance,
+            locale,
             batchSize: s.batchSize,
             exportFormat: s.exportFormat,
             sourceLang: s.sourceLang,
@@ -603,7 +622,7 @@ export class VideoXService {
         break;
       case "testConnection":
         await testConnection(store.state.settings, store.key(), this.shutdown.signal);
-        return "模型连接成功";
+        return this.t("main.service.testConnectionOk");
       case "terms":
         await store.update((d) => {
           d.terms = c.terms.map(({ id, source, target, taskId }) => {
@@ -821,7 +840,7 @@ export class VideoXService {
                 ...cues.slice(idx + 1),
               ].map((r, i) => ({ ...r, id: i + 1 }));
               await this.save(id, next);
-              return "已拆分为两句";
+              return this.t("main.service.splitDone");
             }
             case "replaceAll": {
               if (c.revision !== task.revision) throw new Error("字幕已更新，请重新操作");
@@ -835,9 +854,9 @@ export class VideoXService {
                   hits++;
                 }
               }
-              if (!hits) return "未找到匹配的译文";
+              if (!hits) return this.t("main.service.replaceNone");
               await this.save(id, cues);
-              return `已替换 ${hits} 句译文`;
+              return this.t("main.service.replaceDone", { count: hits });
             }
             case "shiftCues": {
               if (c.revision !== task.revision) throw new Error("字幕已更新，请重新操作");
@@ -845,7 +864,9 @@ export class VideoXService {
               if (!cues.length) throw new Error("没有可偏移的字幕");
               await this.save(id, shiftCues(cues, c.offsetSec));
               const sign = c.offsetSec > 0 ? "+" : "";
-              return `全片字幕已偏移 ${sign}${c.offsetSec.toFixed(1)}s`;
+              return this.t("main.service.shiftDone", {
+                offset: `${sign}${c.offsetSec.toFixed(1)}`,
+              });
             }
             case "summarize": {
               const cues = await this.cues(id);
@@ -857,14 +878,16 @@ export class VideoXService {
                 this.shutdown.signal,
               );
               await this.patch(id, { summary });
-              return `已生成总结与 ${summary.chapters.length} 个章节`;
+              return this.t("main.service.summarizeDone", { count: summary.chapters.length });
             }
             case "importSubs": {
               const {
                 filePaths: [file],
               } = await dialog.showOpenDialog({
                 properties: ["openFile"],
-                filters: [{ name: "字幕", extensions: ["srt", "vtt"] }],
+                filters: [
+                  { name: this.t("main.dialog.subtitleFilter"), extensions: ["srt", "vtt"] },
+                ],
               });
               if (file) {
                 await this.save(id, await readSubs(file));
@@ -901,7 +924,7 @@ export class VideoXService {
                   this.shutdown.signal,
                   { title: task.title, summary: task.summary },
                 );
-                return "已导出到 " + target;
+                return this.t("main.service.exportedTo", { path: target });
               } finally {
                 this.outputs.delete(target);
               }

@@ -2,6 +2,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue, toast } 
 import {
   TRANSLATION_LANGUAGES,
   type ExportFormat,
+  type Translator,
   type TranslationSourceLang,
   type TranslationTargetLang,
   type VideoTask,
@@ -80,21 +81,29 @@ export function durationShort(n: number) {
     : `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
 }
 
-export const SOURCE_LANG_OPTS: readonly { value: TranslationSourceLang; label: string }[] = [
-  { value: "auto", label: "自动识别" },
-  ...TRANSLATION_LANGUAGES.map((l) => ({ value: l.code, label: l.label })),
-];
+export function getSourceLangOptions(
+  t: Translator,
+): readonly { value: TranslationSourceLang; label: string }[] {
+  return [
+    { value: "auto", label: t("common.autoDetect") },
+    ...TRANSLATION_LANGUAGES.map((l) => ({ value: l.code, label: l.label })),
+  ];
+}
 
 export const TARGET_LANG_OPTS: readonly { value: TranslationTargetLang; label: string }[] =
   TRANSLATION_LANGUAGES.map((l) => ({ value: l.code, label: l.label }));
 
-export const EXPORT_META: readonly { id: ExportFormat; title: string; hint: string }[] = [
-  { id: "mkv", title: "MKV 无损软封装", hint: "0 重编码，保留原画质与可切换中英双轨" },
-  { id: "mp4", title: "MP4 硬压烧录", hint: "将当前字幕样式压入画面，手机/网页直接播" },
-  { id: "srt", title: "SRT 通用字幕", hint: "纯文本时间轴，兼容各类播放器与剪辑软件" },
-  { id: "ass", title: "ASS 样式字幕", hint: "保留字体、字号、配色与底边距样式" },
-  { id: "md", title: "Markdown 双语笔记", hint: "含 AI 章节总结、核心要点与带时间戳双语全文" },
-];
+export function getExportMeta(
+  t: Translator,
+): readonly { id: ExportFormat; title: string; hint: string }[] {
+  return [
+    { id: "mkv", title: t("export.mkv.title"), hint: t("export.mkv.hint") },
+    { id: "mp4", title: t("export.mp4.title"), hint: t("export.mp4.hint") },
+    { id: "srt", title: t("export.srt.title"), hint: t("export.srt.hint") },
+    { id: "ass", title: t("export.ass.title"), hint: t("export.ass.hint") },
+    { id: "md", title: t("export.md.title"), hint: t("export.md.hint") },
+  ];
+}
 
 export function LabeledSelect<T extends string>({
   value,

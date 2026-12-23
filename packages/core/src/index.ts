@@ -354,5 +354,6 @@ export {
 } from "./integrations";
 
 export * from "./videox/types";
+export * from "./videox/i18n";
 export * from "./videox/subtitle-codec";
 export * from "./videox/subtitle-segmenter";

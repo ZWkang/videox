@@ -160,11 +160,13 @@ export function Seg<T extends string>({
   options,
   onChange,
   full,
+  renderLabel,
 }: {
   value: T;
   options: readonly T[];
   onChange: (v: T) => void;
   full?: boolean;
+  renderLabel?: (v: T) => string;
 }) {
   const segId = useId();
   return (
@@ -188,7 +190,7 @@ export function Seg<T extends string>({
                 className="absolute inset-0 rounded-(--r-sm) bg-(--seg-on) shadow-(--seg-shadow)"
               />
             ) : null}
-            <span className="relative z-10">{o}</span>
+            <span className="relative z-10">{renderLabel ? renderLabel(o) : o}</span>
           </button>
         );
       })}
@@ -206,7 +208,7 @@ export function Field({
   hint?: string;
 }) {
   return (
-    <div className="grid grid-cols-[76px_minmax(0,1fr)] items-center gap-2 py-[5px]">
+    <div className="grid grid-cols-[104px_minmax(0,1fr)] items-center gap-2 py-[5px]">
       <span className="text-[12px] text-(--fg)/50">{label}</span>
       <div className="flex min-w-0 items-center gap-2">
         {children}
@@ -467,7 +469,7 @@ export function useContextMenu() {
 
 export function KeyValue({ rows }: { rows: readonly (readonly [string, ReactNode])[] }) {
   return (
-    <dl className="grid grid-cols-[76px_minmax(0,1fr)] gap-x-2 gap-y-[7px] text-[12px]">
+    <dl className="grid grid-cols-[96px_minmax(0,1fr)] gap-x-2 gap-y-[7px] text-[12px]">
       {rows.map(([k, v]) => (
         <div key={k} className="contents">
           <dt className="text-(--fg)/50">{k}</dt>

@@ -49,16 +49,17 @@ import { cn } from "../../../../../../packages/design/src/lib/utils";
 import {
   active,
   durationShort,
-  EXPORT_META,
+  getExportMeta,
   inputCls,
   LabeledSelect,
   media,
   notice,
   send,
 } from "./common";
+import { useI18n } from "./i18n";
 import { SubtitleOverlay, useContainerSize } from "./subtitle-overlay";
 
-type PanelTab = "字幕" | "样式与导出" | "信息";
+type PanelTab = "subtitles" | "styleExport" | "info";
 type Display = SubtitleStyle["display"];
 type Backdrop = SubtitleStyle["backdrop"];
 
@@ -69,22 +70,9 @@ function formatBytes(bytes: number): string {
   return `${Math.round(bytes / 1024)} KB`;
 }
 
-function copyText(value: string, label: string) {
-  void navigator.clipboard
-    .writeText(value)
-    .then(() => notice(`已复制${label}`, "success"))
-    .catch(notice);
-}
-
-const DRAWER_EXPORTS = EXPORT_META.filter((item) => item.id !== "md");
 const COLORS = ["#FFFFFF", "#FFE89A", "#BDE3FF"] as const;
 const SPEEDS = [0.75, 1, 1.25, 1.5, 2] as const;
 const DISPLAY_CYCLE: readonly (Display | "隐藏")[] = ["双语", "仅中文", "仅原文", "隐藏"];
-const FONT_OPTS = [
-  { value: "Songti SC", label: "宋体" },
-  { value: "PingFang SC", label: "苹方" },
-  { value: "Kaiti SC", label: "楷体" },
-] as const;
 
 export function VideoTheaterView({
   task,
@@ -101,8 +89,9 @@ export function VideoTheaterView({
   onBack: () => void;
   onPopOut: (id: string, position?: number, style?: SubtitleStyle) => void;
 }) {
+  const { t } = useI18n();
   const [panelOpen, setPanelOpen] = useState(true);
-  const [tab, setTab] = useState<PanelTab>("字幕");
+  const [tab, setTab] = useState<PanelTab>("subtitles");
   const [cues, setCues] = useState<Cue[]>([]);
   const [loading, setLoading] = useState(false);
   const [query, setQuery] = useState("");
@@ -183,7 +172,7 @@ export function VideoTheaterView({
     if (
       !autoFollow ||
       !panelOpen ||
-      tab !== "字幕" ||
+      tab !== "subtitles" ||
       activeCueId === null ||
       editingId !== null ||
       query.trim()
@@ -320,6 +309,45 @@ export function VideoTheaterView({
     }
   }
 
+  const drawerExports = useMemo(() => getExportMeta(t).filter((item) => item.id !== "md"), [t]);
+  const fontOpts = useMemo(
+    () =>
+      [
+        { value: "Songti SC", label: t("theater.style.font.song") },
+        { value: "PingFang SC", label: t("theater.style.font.pingfang") },
+        { value: "Kaiti SC", label: t("theater.style.font.kai") },
+      ] as const,
+    [t],
+  );
+  const tabLabels: Record<PanelTab, string> = {
+    subtitles: t("theater.tab.subtitles"),
+    styleExport: t("theater.tab.styleExport"),
+    info: t("theater.tab.info"),
+  };
+  const displayLabel = (d: Display | "隐藏"): string => {
+    if (d === "双语") return t("theater.style.display.bilingual");
+    if (d === "仅中文") return t("theater.style.display.zhOnly");
+    if (d === "仅原文") return t("theater.style.display.enOnly");
+    return t("theater.style.display.hidden");
+  };
+  const backdropLabel = (b: Backdrop): string => {
+    if (b === "无") return t("theater.style.backdrop.none");
+    if (b === "阴影") return t("theater.style.backdrop.shadow");
+    return t("theater.style.backdrop.bar");
+  };
+  const presetLabel = (p: StylePreset): string => {
+    if (p.id === "builtin-doc") return t("theater.style.preset.doc");
+    if (p.id === "builtin-clean") return t("theater.style.preset.clean");
+    if (p.id === "builtin-vertical") return t("theater.style.preset.vertical");
+    return p.name;
+  };
+  const copyText = (value: string, label: string) => {
+    void navigator.clipboard
+      .writeText(value)
+      .then(() => notice(t("common.copied", { label }), "success"))
+      .catch(notice);
+  };
+
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-(--bg)">
       {/* Refined Top Bar */}
@@ -330,7 +358,7 @@ export function VideoTheaterView({
           className="flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-[12.5px] font-medium text-(--fg)/75 transition-colors hover:bg-(--well) hover:text-(--fg)"
         >
           <ArrowLeftIcon className="size-3.5" />
-          <span>返回</span>
+          <span>{t("theater.back")}</span>
         </button>
 
         <span className="h-3.5 w-px bg-(--hair)" />
@@ -348,36 +376,38 @@ export function VideoTheaterView({
             </span>
           ) : null}
           <span className="rounded-md bg-(--well) px-2 py-0.5 ring-1 ring-(--hair)">
-            {cues.length > 0 ? `${cues.length} 句字幕` : "暂无字幕"}
+            {cues.length > 0
+              ? t("theater.cueCountBadge", { count: cues.length })
+              : t("theater.noSubBadge")}
           </span>
         </div>
 
         <div className="flex items-center gap-1.5">
           <Btn className="rounded-lg" onClick={popOut}>
             <ExternalLinkIcon className="size-3.5" />
-            弹出窗口
+            {t("theater.popOut")}
           </Btn>
           <IconBtn
             icon={InfoIcon}
-            label="视频元信息"
-            active={panelOpen && tab === "信息"}
+            label={t("theater.mediaInfoTooltip")}
+            active={panelOpen && tab === "info"}
             onClick={() => {
-              if (panelOpen && tab === "信息") {
+              if (panelOpen && tab === "info") {
                 setPanelOpen(false);
               } else {
-                setTab("信息");
+                setTab("info");
                 setPanelOpen(true);
               }
             }}
           />
           <IconBtn
             icon={FolderOpenIcon}
-            label="在访达中显示"
+            label={t("common.revealInFinder")}
             onClick={() => void send({ type: "revealInFinder", id: task.id })}
           />
           <IconBtn
             icon={panelOpen ? PanelRightCloseIcon : PanelRightOpenIcon}
-            label={panelOpen ? "收起右侧栏" : "展开右侧栏"}
+            label={panelOpen ? t("theater.collapsePanel") : t("theater.expandPanel")}
             active={panelOpen}
             onClick={() => setPanelOpen((v) => !v)}
           />
@@ -437,7 +467,7 @@ export function VideoTheaterView({
             {!playing ? (
               <button
                 type="button"
-                aria-label="播放视频"
+                aria-label={t("theater.playAria")}
                 onClick={togglePlay}
                 className="absolute inset-0 flex items-center justify-center bg-black/15 transition-colors hover:bg-black/25"
               >
@@ -459,7 +489,7 @@ export function VideoTheaterView({
               {/* Scrubber */}
               <div
                 role="slider"
-                aria-label="播放进度"
+                aria-label={t("theater.progressAria")}
                 aria-valuemin={0}
                 aria-valuemax={Math.round(totalDuration)}
                 aria-valuenow={Math.round(position)}
@@ -483,7 +513,7 @@ export function VideoTheaterView({
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
-                  title="后退 5 秒 (←)"
+                  title={t("theater.seekBack")}
                   onClick={() => seek(position - 5)}
                   className="flex size-7 items-center justify-center rounded-lg text-white/75 transition-colors hover:bg-white/12 hover:text-white"
                 >
@@ -491,7 +521,7 @@ export function VideoTheaterView({
                 </button>
                 <button
                   type="button"
-                  title={playing ? "暂停 (空格)" : "播放 (空格)"}
+                  title={playing ? t("theater.pauseShortcut") : t("theater.playShortcut")}
                   onClick={togglePlay}
                   className="flex size-8 items-center justify-center rounded-full bg-white/18 text-white transition-colors hover:bg-white/28"
                 >
@@ -503,7 +533,7 @@ export function VideoTheaterView({
                 </button>
                 <button
                   type="button"
-                  title="前进 5 秒 (→)"
+                  title={t("theater.seekForward")}
                   onClick={() => seek(position + 5)}
                   className="flex size-7 items-center justify-center rounded-lg text-white/75 transition-colors hover:bg-white/12 hover:text-white"
                 >
@@ -518,7 +548,7 @@ export function VideoTheaterView({
                 <div className="ml-auto flex items-center gap-1.5">
                   <button
                     type="button"
-                    title="切换倍速"
+                    title={t("theater.cycleSpeed")}
                     onClick={cycleSpeed}
                     className="h-7 rounded-lg bg-white/10 px-2 font-mono text-[11px] text-white/85 tabular-nums transition-colors hover:bg-white/20"
                   >
@@ -527,7 +557,7 @@ export function VideoTheaterView({
 
                   <button
                     type="button"
-                    title="切换字幕显示"
+                    title={t("theater.cycleDisplay")}
                     onClick={cycleDisplay}
                     className={cn(
                       "flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-[11.5px] transition-colors",
@@ -537,14 +567,14 @@ export function VideoTheaterView({
                     )}
                   >
                     <SubtitlesIcon className="size-3.5" />
-                    <span>{subtitleHidden ? "隐藏" : style.display}</span>
+                    <span>{displayLabel(subtitleHidden ? "隐藏" : style.display)}</span>
                   </button>
 
                   {!subtitleHidden ? (
                     <div className="flex h-7 items-center overflow-hidden rounded-lg bg-white/10 text-[11px] text-white/85">
                       <button
                         type="button"
-                        title="缩小字幕字号"
+                        title={t("theater.decreaseFont")}
                         onClick={() => updateStyle({ size: Math.max(14, style.size - 2) })}
                         className="h-full px-2 transition-colors hover:bg-white/16 hover:text-white"
                       >
@@ -555,7 +585,7 @@ export function VideoTheaterView({
                       </span>
                       <button
                         type="button"
-                        title="放大字幕字号"
+                        title={t("theater.increaseFont")}
                         onClick={() => updateStyle({ size: Math.min(48, style.size + 2) })}
                         className="h-full px-2 transition-colors hover:bg-white/16 hover:text-white"
                       >
@@ -566,7 +596,7 @@ export function VideoTheaterView({
 
                   <button
                     type="button"
-                    title={muted ? "取消静音" : "静音"}
+                    title={muted ? t("theater.unmute") : t("theater.mute")}
                     onClick={() => setMuted((m) => !m)}
                     className="flex size-7 items-center justify-center rounded-lg text-white/75 transition-colors hover:bg-white/12 hover:text-white"
                   >
@@ -589,10 +619,11 @@ export function VideoTheaterView({
               <Seg
                 full
                 value={tab}
-                options={["字幕", "样式与导出", "信息"] as const}
+                options={["subtitles", "styleExport", "info"] as const}
+                renderLabel={(v) => tabLabels[v]}
                 onChange={setTab}
               />
-              {tab === "字幕" ? (
+              {tab === "subtitles" ? (
                 isBusy ? (
                   <div className="flex flex-col gap-1.5 rounded-lg bg-(--sel-weak) px-3 py-2 ring-1 ring-(--accent)/25">
                     <div className="flex items-center justify-between gap-2">
@@ -600,10 +631,14 @@ export function VideoTheaterView({
                         <Loader2Icon className="size-3.5 shrink-0 animate-spin" />
                         <span className="truncate tabular-nums">
                           {task.state === "extracting_subs"
-                            ? "正在识别字幕…"
+                            ? t("theater.status.extracting")
                             : task.state === "translating"
-                              ? `正在翻译 ${task.translated ?? 0}/${task.count} · ${task.progress.toFixed(0)}%`
-                              : "处理中…"}
+                              ? t("theater.status.translating", {
+                                  translated: task.translated ?? 0,
+                                  total: task.count,
+                                  progress: task.progress.toFixed(0),
+                                })
+                              : t("theater.status.processing")}
                         </span>
                       </div>
                       <button
@@ -611,7 +646,7 @@ export function VideoTheaterView({
                         onClick={() => void send({ type: "cancel", id: task.id })}
                         className="shrink-0 rounded-md px-2 py-0.5 text-[11.5px] text-(--fg)/60 transition-colors hover:bg-(--fg)/[0.07] hover:text-(--fg)"
                       >
-                        取消
+                        {t("common.cancel")}
                       </button>
                     </div>
                     {task.state === "translating" ? (
@@ -627,14 +662,21 @@ export function VideoTheaterView({
                   <div className="flex items-center justify-between gap-1.5">
                     <span className="text-[11.5px] text-(--fg)/45 tabular-nums">
                       {cues.length > 0
-                        ? `共 ${cues.length} 句${translatedCount > 0 ? ` · 已译 ${translatedCount}` : ""}`
-                        : "暂无字幕"}
+                        ? translatedCount > 0
+                          ? t("theater.subSummaryTranslated", {
+                              count: cues.length,
+                              translated: translatedCount,
+                            })
+                          : t("theater.subSummary", { count: cues.length })
+                        : t("theater.noSubBadge")}
                     </span>
                     <div className="flex items-center gap-1">
                       {cues.length > 0 ? (
                         <Btn primary onClick={() => void send({ type: "translate", id: task.id })}>
                           <LanguagesIcon className="size-3.5" />
-                          {translatedCount > 0 ? "重译" : "翻译"}
+                          {translatedCount > 0
+                            ? t("theater.action.retranslate")
+                            : t("theater.action.translate")}
                         </Btn>
                       ) : (
                         <Btn
@@ -648,13 +690,18 @@ export function VideoTheaterView({
                           }
                         >
                           <SparklesIcon className="size-3.5" />
-                          生成字幕
+                          {t("theater.action.generateSubs")}
                         </Btn>
                       )}
                       <IconBtn
                         icon={FileUpIcon}
-                        label="导入 SRT / VTT"
-                        onClick={() => void send({ type: "importSubs", id: task.id }, "已导入字幕")}
+                        label={t("theater.action.importSrt")}
+                        onClick={() =>
+                          void send(
+                            { type: "importSubs", id: task.id },
+                            t("theater.action.importedSubs"),
+                          )
+                        }
                       />
                     </div>
                   </div>
@@ -662,7 +709,7 @@ export function VideoTheaterView({
               ) : null}
             </div>
 
-            {tab === "字幕" ? (
+            {tab === "subtitles" ? (
               <div className="relative flex min-h-0 flex-1 flex-col">
                 {cues.length > 0 ? (
                   <div className="flex shrink-0 items-center gap-1.5 border-b border-(--hair) px-3.5 py-2">
@@ -671,13 +718,13 @@ export function VideoTheaterView({
                       <input
                         value={query}
                         onChange={(e) => setQuery(e.target.value)}
-                        placeholder="搜索字幕，点句跳转播放"
+                        placeholder={t("theater.searchSubsPlaceholder")}
                         className="h-full flex-1 bg-transparent text-[12px] text-(--fg) outline-none placeholder:text-(--fg)/35"
                       />
                     </label>
                     <IconBtn
                       icon={LocateFixedIcon}
-                      label={autoFollow ? "已开启自动跟随播放" : "开启自动跟随播放"}
+                      label={autoFollow ? t("theater.autoFollowOn") : t("theater.autoFollowOff")}
                       active={autoFollow}
                       onClick={() => {
                         setAutoFollow(true);
@@ -694,7 +741,7 @@ export function VideoTheaterView({
                           })
                         }
                       >
-                        重识别
+                        {t("theater.action.retranscribe")}
                       </Btn>
                     ) : null}
                   </div>
@@ -709,7 +756,7 @@ export function VideoTheaterView({
                 >
                   {loading && cues.length === 0 ? (
                     <div className="flex h-full items-center justify-center text-[12px] text-(--fg)/45">
-                      正在读取字幕…
+                      {t("theater.loadingSubs")}
                     </div>
                   ) : cues.length === 0 ? (
                     <div className="flex h-full flex-col items-center justify-center gap-3 px-5 text-center">
@@ -717,11 +764,11 @@ export function VideoTheaterView({
                         <SubtitlesIcon className="size-5" />
                       </span>
                       <div className="space-y-1">
-                        <p className="text-[13px] font-medium text-(--fg)/80">暂无字幕</p>
+                        <p className="text-[13px] font-medium text-(--fg)/80">
+                          {t("theater.noSubsTitle")}
+                        </p>
                         <p className="text-[11.5px] leading-relaxed text-(--fg)/45">
-                          {hasAsr
-                            ? "一键用本地语音识别生成字幕，或导入现有 SRT / VTT。"
-                            : "可在「设置 → 本地工具」一键安装 Whisper，或直接导入 SRT / VTT。"}
+                          {hasAsr ? t("theater.noSubsHintAsr") : t("theater.noSubsHintNoAsr")}
                         </p>
                       </div>
                       <div className="mt-1 flex items-center gap-2">
@@ -738,21 +785,28 @@ export function VideoTheaterView({
                           }}
                         >
                           <SparklesIcon className="size-3.5" />
-                          {hasAsr ? "生成字幕" : "提取字幕"}
+                          {hasAsr
+                            ? t("theater.action.generateSubs")
+                            : t("theater.action.extractSubs")}
                         </Btn>
                         <Btn
                           className={isBusy ? "pointer-events-none opacity-50" : undefined}
                           onClick={() => {
                             if (isBusy) return;
-                            void send({ type: "importSubs", id: task.id }, "已导入字幕");
+                            void send(
+                              { type: "importSubs", id: task.id },
+                              t("theater.action.importedSubs"),
+                            );
                           }}
                         >
-                          导入文件
+                          {t("theater.action.importFile")}
                         </Btn>
                       </div>
                     </div>
                   ) : shownCues.length === 0 ? (
-                    <p className="py-12 text-center text-[12px] text-(--fg)/45">没有匹配的字幕</p>
+                    <p className="py-12 text-center text-[12px] text-(--fg)/45">
+                      {t("theater.noMatchingSubs")}
+                    </p>
                   ) : (
                     <div className="flex flex-col gap-1">
                       {shownCues.map((cue) => {
@@ -810,7 +864,7 @@ export function VideoTheaterView({
                                         setEditingId(null);
                                       }
                                     }}
-                                    placeholder="输入中文译文，回车保存"
+                                    placeholder={t("theater.editPlaceholder")}
                                     className={cn(inputCls, "w-full")}
                                   />
                                 ) : (
@@ -826,7 +880,9 @@ export function VideoTheaterView({
                                     )}
                                   >
                                     {cue.zh || (
-                                      <span className="text-(--fg)/30 italic">双击补充译文…</span>
+                                      <span className="text-(--fg)/30 italic">
+                                        {t("theater.editDoubleClick")}
+                                      </span>
                                     )}
                                   </p>
                                 )}
@@ -840,7 +896,7 @@ export function VideoTheaterView({
                               {!isEditing ? (
                                 <button
                                   type="button"
-                                  title="修改这句译文"
+                                  title={t("theater.editTooltip")}
                                   onClick={(e) => {
                                     e.stopPropagation();
                                     setEditingId(cue.id);
@@ -870,13 +926,13 @@ export function VideoTheaterView({
                     className="absolute bottom-3.5 left-1/2 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-(--menu)/95 px-3 py-1.5 text-[11.5px] font-medium text-(--accent-text) shadow-lg ring-1 ring-(--accent)/35 backdrop-blur-md transition-transform hover:scale-[1.02]"
                   >
                     <LocateFixedIcon className="size-3.5" />
-                    回到当前句
+                    {t("theater.returnToCurrent")}
                   </button>
                 ) : null}
               </div>
-            ) : tab === "样式与导出" ? (
+            ) : tab === "styleExport" ? (
               <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                <Group title="字幕样式">
+                <Group title={t("theater.style.title")}>
                   <div className="mb-2.5 flex flex-wrap gap-1.5">
                     {presets.map((p) => {
                       const activePreset =
@@ -896,17 +952,18 @@ export function VideoTheaterView({
                               : "bg-(--well) text-(--fg)/70 hover:text-(--fg)",
                           )}
                         >
-                          {p.name}
+                          {presetLabel(p)}
                         </button>
                       );
                     })}
                   </div>
 
-                  <Field label="显示内容">
+                  <Field label={t("theater.style.display")}>
                     <Seg
                       full
                       value={style.display}
                       options={["双语", "仅中文", "仅原文"] as readonly Display[]}
+                      renderLabel={displayLabel}
                       onChange={(display) => {
                         setSubtitleHidden(false);
                         updateStyle({ display });
@@ -914,36 +971,36 @@ export function VideoTheaterView({
                     />
                   </Field>
                   {style.display === "双语" ? (
-                    <Field label="中文在上">
+                    <Field label={t("theater.style.zhFirst")}>
                       <Toggle
                         checked={style.zhFirst}
                         onChange={(zhFirst) => updateStyle({ zhFirst })}
                       />
                     </Field>
                   ) : null}
-                  <Field label="字体">
+                  <Field label={t("theater.style.font")}>
                     <LabeledSelect
                       value={style.font}
-                      options={FONT_OPTS}
+                      options={fontOpts}
                       onChange={(font) => updateStyle({ font })}
                     />
                   </Field>
-                  <Field label="字号" hint={`${style.size}px`}>
+                  <Field label={t("theater.style.size")} hint={`${style.size}px`}>
                     <Range
-                      label="字幕字号"
+                      label={t("theater.style.sizeAria")}
                       min={14}
                       max={48}
                       value={style.size}
                       onChange={(size) => updateStyle({ size })}
                     />
                   </Field>
-                  <Field label="颜色">
+                  <Field label={t("theater.style.color")}>
                     <div className="flex items-center gap-2">
                       {COLORS.map((c) => (
                         <button
                           key={c}
                           type="button"
-                          aria-label={`字幕颜色 ${c}`}
+                          aria-label={t("theater.style.colorAria", { color: c })}
                           onClick={() => updateStyle({ color: c })}
                           className={cn(
                             "size-5 rounded-full ring-1 ring-white/20 transition-transform",
@@ -956,17 +1013,18 @@ export function VideoTheaterView({
                       ))}
                     </div>
                   </Field>
-                  <Field label="背景">
+                  <Field label={t("theater.style.backdrop")}>
                     <Seg
                       full
                       value={style.backdrop}
                       options={["无", "阴影", "底条"] as readonly Backdrop[]}
+                      renderLabel={backdropLabel}
                       onChange={(backdrop) => updateStyle({ backdrop })}
                     />
                   </Field>
-                  <Field label="底部边距" hint={`${style.margin}%`}>
+                  <Field label={t("theater.style.margin")} hint={`${style.margin}%`}>
                     <Range
-                      label="底部边距"
+                      label={t("theater.style.margin")}
                       min={2}
                       max={20}
                       value={style.margin}
@@ -974,9 +1032,9 @@ export function VideoTheaterView({
                     />
                   </Field>
                   {style.display === "双语" ? (
-                    <Field label="原文比例" hint={`${style.enScale}%`}>
+                    <Field label={t("theater.style.enScale")} hint={`${style.enScale}%`}>
                       <Range
-                        label="原文字号比例"
+                        label={t("theater.style.enScaleAria")}
                         min={40}
                         max={90}
                         value={style.enScale}
@@ -986,9 +1044,9 @@ export function VideoTheaterView({
                   ) : null}
                 </Group>
 
-                <Group title="导出">
+                <Group title={t("theater.export.title")}>
                   <div className="flex flex-col gap-1" role="radiogroup">
-                    {DRAWER_EXPORTS.map((item) => (
+                    {drawerExports.map((item) => (
                       <Radio
                         key={item.id}
                         checked={format === item.id}
@@ -1015,45 +1073,71 @@ export function VideoTheaterView({
                         <DownloadIcon className="size-3.5" />
                       )}
                       {cues.length === 0
-                        ? "请先生成或导入字幕"
+                        ? t("theater.export.needSubs")
                         : exporting
-                          ? "正在导出…"
-                          : "导出文件"}
+                          ? t("theater.export.exporting")
+                          : t("theater.export.action")}
                     </Btn>
                   </div>
                 </Group>
               </div>
             ) : (
               <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                <Group title="媒体信息">
+                <Group title={t("theater.info.mediaTitle")}>
                   <KeyValue
                     rows={[
-                      ["分辨率", task.meta ? `${task.meta.width} × ${task.meta.height}` : "—"],
-                      ["帧率", task.meta?.fps ? `${Number(task.meta.fps.toFixed(2))} fps` : "—"],
-                      ["时长", task.meta ? durationShort(task.meta.duration) : "—"],
-                      ["视频编码", task.meta?.codec ? task.meta.codec.toUpperCase() : "—"],
-                      ["文件大小", task.meta ? formatBytes(task.meta.size) : "—"],
-                      ["音频轨", task.meta ? (task.meta.audio ? "有音频" : "无音频") : "—"],
                       [
-                        "字幕状态",
+                        t("theater.info.resolution"),
+                        task.meta ? `${task.meta.width} × ${task.meta.height}` : "—",
+                      ],
+                      [
+                        t("theater.info.fps"),
+                        task.meta?.fps ? `${Number(task.meta.fps.toFixed(2))} fps` : "—",
+                      ],
+                      [
+                        t("theater.info.duration"),
+                        task.meta ? durationShort(task.meta.duration) : "—",
+                      ],
+                      [
+                        t("theater.info.codec"),
+                        task.meta?.codec ? task.meta.codec.toUpperCase() : "—",
+                      ],
+                      [t("theater.info.fileSize"), task.meta ? formatBytes(task.meta.size) : "—"],
+                      [
+                        t("theater.info.audioTrack"),
+                        task.meta
+                          ? task.meta.audio
+                            ? t("theater.info.hasAudio")
+                            : t("theater.info.noAudio")
+                          : "—",
+                      ],
+                      [
+                        t("theater.info.subStatus"),
                         cues.length > 0
-                          ? `共 ${cues.length} 句${translatedCount > 0 ? ` · 已译 ${translatedCount} 句` : ""}`
-                          : "暂无字幕",
+                          ? translatedCount > 0
+                            ? t("theater.info.subStatusTranslated", {
+                                count: cues.length,
+                                translated: translatedCount,
+                              })
+                            : t("theater.info.subStatusCount", { count: cues.length })
+                          : t("theater.noSubBadge"),
                       ],
                     ]}
                   />
                 </Group>
 
-                <Group title="来源与文件">
+                <Group title={t("theater.info.sourceTitle")}>
                   <div className="flex flex-col gap-3 text-[12px]">
                     {task.url ? (
                       <div className="space-y-1">
                         <div className="flex items-center justify-between">
-                          <span className="text-[11.5px] text-(--fg)/50">来源链接</span>
+                          <span className="text-[11.5px] text-(--fg)/50">
+                            {t("theater.info.sourceUrl")}
+                          </span>
                           <IconBtn
                             icon={CopyIcon}
-                            label="复制来源链接"
-                            onClick={() => copyText(task.url, "来源链接")}
+                            label={t("theater.info.copySourceUrl")}
+                            onClick={() => copyText(task.url, t("theater.info.sourceUrl"))}
                           />
                         </div>
                         <p className="rounded-lg bg-(--well) px-2.5 py-2 font-mono text-[11px] leading-relaxed text-(--fg)/75 break-all select-text">
@@ -1065,16 +1149,18 @@ export function VideoTheaterView({
                     {task.file ? (
                       <div className="space-y-1">
                         <div className="flex items-center justify-between">
-                          <span className="text-[11.5px] text-(--fg)/50">本地路径</span>
+                          <span className="text-[11.5px] text-(--fg)/50">
+                            {t("theater.info.localPath")}
+                          </span>
                           <div className="flex items-center gap-0.5">
                             <IconBtn
                               icon={CopyIcon}
-                              label="复制文件路径"
-                              onClick={() => copyText(task.file!, "文件路径")}
+                              label={t("theater.info.copyLocalPath")}
+                              onClick={() => copyText(task.file!, t("theater.info.localPath"))}
                             />
                             <IconBtn
                               icon={FolderOpenIcon}
-                              label="在访达中显示"
+                              label={t("common.revealInFinder")}
                               onClick={() => void send({ type: "revealInFinder", id: task.id })}
                             />
                           </div>
@@ -1087,7 +1173,7 @@ export function VideoTheaterView({
 
                     <div className="mt-1 flex items-center justify-between gap-2 border-t border-(--hair) pt-3">
                       <span className="text-[11.5px] text-(--fg)/45">
-                        {task.url ? "移除记录并把下载目录移至废纸篓" : "仅从媒体库移除记录"}
+                        {task.url ? t("theater.info.trashHint") : t("theater.info.removeHint")}
                       </span>
                       {confirmTrash ? (
                         <div className="flex items-center gap-1.5">
@@ -1098,21 +1184,25 @@ export function VideoTheaterView({
                               if (
                                 await send(
                                   { type: "delete", id: task.id, deleteFiles: Boolean(task.url) },
-                                  task.url ? "已移至废纸篓" : "已从媒体库移除",
+                                  task.url
+                                    ? t("theater.info.trashedToast")
+                                    : t("library.toast.removed"),
                                 )
                               ) {
                                 onBack();
                               }
                             }}
                           >
-                            确认
+                            {t("common.confirm")}
                           </Btn>
-                          <Btn onClick={() => setConfirmTrash(false)}>取消</Btn>
+                          <Btn onClick={() => setConfirmTrash(false)}>{t("common.cancel")}</Btn>
                         </div>
                       ) : (
                         <Btn danger onClick={() => setConfirmTrash(true)}>
                           <Trash2Icon className="size-3.5" />
-                          {task.url ? "移至废纸篓" : "移除记录"}
+                          {task.url
+                            ? t("theater.info.moveToTrash")
+                            : t("theater.info.removeRecord")}
                         </Btn>
                       )}
                     </div>

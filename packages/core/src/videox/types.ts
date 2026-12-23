@@ -1,3 +1,5 @@
+import type { UiLocalePreference } from "./i18n";
+
 export type TaskState =
   | "queued"
   | "downloading"
@@ -175,6 +177,7 @@ export interface ProbeResult {
 }
 export interface VideoXSettings extends DownloadOptions {
   appearance: "dark" | "light";
+  locale: UiLocalePreference;
   downloadDir: string;
   exportFormat: ExportFormat;
   provider: "DeepSeek" | "OpenAI" | "Ollama" | "Anthropic" | "Custom";
