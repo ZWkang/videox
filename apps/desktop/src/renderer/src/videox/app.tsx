@@ -1,6 +1,8 @@
 import {
+  CheckIcon,
   CommandIcon,
   DownloadIcon,
+  GlobeIcon,
   LibraryIcon,
   type LucideIcon,
   MoonIcon,
@@ -10,8 +12,20 @@ import {
   XIcon,
 } from "lucide-react";
 import { useEffect, useState } from "react";
-import type { SubtitleStyle, VideoXSnapshot } from "@snap/core";
-import { Toaster, TooltipProvider } from "@snap/design";
+import {
+  getUiLocaleOptions,
+  type SubtitleStyle,
+  type UiLocale,
+  type VideoXSnapshot,
+} from "@snap/core";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+  Toaster,
+  TooltipProvider,
+} from "@snap/design";
 import { IconBtn } from "@snap/design/pages/videox/app/kit";
 import { lookVars } from "../../../../../../packages/design/src/pages/videox/app/look";
 import { cn } from "../../../../../../packages/design/src/lib/utils";
@@ -20,6 +34,13 @@ import { DownloadsView } from "./downloads";
 import { I18nProvider, useI18n } from "./i18n";
 import { LibraryView, SettingsView } from "./modules";
 import { VideoTheaterView } from "./video-theater";
+
+const LOCALE_BADGE: Record<UiLocale, string> = {
+  "zh-CN": "简",
+  "zh-TW": "繁",
+  en: "EN",
+  ja: "日",
+};
 
 type Module = "downloads" | "library" | "settings";
 
@@ -78,7 +99,8 @@ function VideoXDesktopShell({
   data: VideoXSnapshot | undefined;
   mode: "dark" | "light";
 }) {
-  const { t } = useI18n();
+  const { locale, preference, t } = useI18n();
+  const localeOptions = getUiLocaleOptions(locale);
   const [module, setModule] = useState<Module>("downloads");
   const [theaterId, setTheaterId] = useState<string | null>(null);
   const [search, setSearch] = useState<string | null>(null);
@@ -210,6 +232,47 @@ function VideoXDesktopShell({
                 <CommandIcon className="size-2.5" />K
               </span>
             </button>
+
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <button
+                    type="button"
+                    title={t("settings.general.language")}
+                    aria-label={t("settings.general.language")}
+                    className="vx-press-icon flex h-7 items-center gap-1 rounded-(--r) px-1.5 text-(--fg)/70 transition-colors hover:bg-(--fg)/[0.06] hover:text-(--fg)"
+                  >
+                    <GlobeIcon className="size-3.5 shrink-0" strokeWidth={1.8} />
+                    <span className="text-[11px] font-medium leading-none tracking-[0.02em]">
+                      {LOCALE_BADGE[locale]}
+                    </span>
+                  </button>
+                }
+              />
+              <DropdownMenuContent
+                align="end"
+                sideOffset={6}
+                className="min-w-[144px] rounded-(--r-lg) bg-(--menu) p-1 text-[12px] text-(--fg) shadow-xl ring-1 ring-(--hair)"
+              >
+                {localeOptions.map((opt) => {
+                  const selected = preference === opt.value;
+                  return (
+                    <DropdownMenuItem
+                      key={opt.value}
+                      onClick={() =>
+                        void send({ type: "settings", settings: { locale: opt.value } })
+                      }
+                      className="flex items-center justify-between gap-3 rounded-(--r-sm) px-2.5 py-1.5 text-[12px] text-(--fg)/90 focus:bg-(--sel) focus:text-(--fg)"
+                    >
+                      <span>{opt.label}</span>
+                      {selected ? (
+                        <CheckIcon className="size-3.5 shrink-0 text-(--accent-text)" />
+                      ) : null}
+                    </DropdownMenuItem>
+                  );
+                })}
+              </DropdownMenuContent>
+            </DropdownMenu>
 
             <IconBtn
               label={mode === "dark" ? t("app.theme.toLight") : t("app.theme.toDark")}
