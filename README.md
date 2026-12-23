@@ -26,8 +26,8 @@ Paste a link to download cleanly, generate or translate subtitles only when you 
 
 - **Streamlined Video Downloading (`yt-dlp` + `ffmpeg`)**
   - Paste links from YouTube, X (Twitter), Instagram, and other `yt-dlp`-supported sites (automatically extracts URLs from pasted share text).
-  - Background resolution & thumbnail probing without blocking direct download.
-  - Configurable quality (`Best` / `4K` / `2K` / `1080p` / `720p` / `480p` / `360p`), container (`MP4` / `MKV`), browser Cookies (`Chrome` / `Safari` / `Firefox` / `Arc`), and optional proxy (`http://` / `https://` / `socks5://`).
+  - Background resolution & thumbnail probing with a streamlined URL preview card without blocking direct download.
+  - Configurable and persisted quality (`Best` / `4K` / `2K` / `1080p` / `720p` / `480p` / `360p`), container (`MP4` / `MKV`), browser Cookies (`Chrome` / `Safari` / `Firefox` / `Arc`), and optional proxy (`http://` / `https://` / `socks5://`).
   - Import local videos (`.mp4`, `.mkv`, `.mov`, `.webm`) or subtitle files (`.srt`, `.vtt`) via button or drag-and-drop.
 - **On-Demand Subtitle Generation & Multi-Language Translation**
   - Pulls native subtitles when available, or generates subtitles on demand via local **Apple Silicon `mlx-whisper`** (one-click install in Settings) or Whisper CLI.
@@ -40,8 +40,10 @@ Paste a link to download cleanly, generate or translate subtitles only when you 
   - Live-synced subtitle style controls (display mode, Chinese-first order, font, size, color, backdrop, margin, secondary scale, and built-in presets).
   - Video metadata inspector (resolution, FPS, duration, codec, file size, audio track, source URL, and local file path).
   - Export as lossless soft-sub **MKV**, burned-in hard-sub **MP4**, **SRT**, or **ASS**.
+- **Multi-Language UI & Dark/Light Themes**
+  - Full interface localization in **English**, **Simplified Chinese (简体中文)**, **Traditional Chinese (繁體中文)**, and **Japanese (日本語)** with automatic system locale detection and a top-right quick language switcher.
 - **Storage & Safe Cleanup**
-  - Disk usage overview in **Settings → 存储与清理** with one-click cleanup for failed/cancelled tasks, cached cover thumbnails, and missing local file records, plus safe move-to-Trash deletion for downloaded videos.
+  - Disk usage overview in **Settings → Storage & Cleanup** with one-click cleanup for failed/cancelled tasks, cached cover thumbnails, and missing local file records, plus safe move-to-Trash deletion for downloaded videos.
 
 ---
 
@@ -50,7 +52,7 @@ Paste a link to download cleanly, generate or translate subtitles only when you 
 - [Bun](https://bun.sh) (`1.4.2+`)
 - **macOS** 13+ (Ventura or later)
 - [`yt-dlp`](https://github.com/yt-dlp/yt-dlp) and [`ffmpeg` / `ffprobe`](https://ffmpeg.org/) installed in `PATH` (e.g. `brew install yt-dlp ffmpeg`)
-- Optional: `mlx-whisper` (Apple Silicon recommended, one-click install inside **Settings → 本地工具**) or `whisper` CLI for offline transcription of videos without native subtitles
+- Optional: `mlx-whisper` (Apple Silicon recommended, one-click install inside **Settings → Local Tools**) or `whisper` CLI for offline transcription of videos without native subtitles
 
 ---
 
