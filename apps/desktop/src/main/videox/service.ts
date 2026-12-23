@@ -36,6 +36,7 @@ import { atomic, Store, validId } from "./store";
 import {
   download,
   extForImageMime,
+  fetchFirstThumbnail,
   fetchThumbnail,
   options,
   probeUrl,
@@ -187,7 +188,8 @@ export class VideoXService {
       }
       return;
     }
-    const thumb = await fetchThumbnail(url, signal, netFetch);
+    const pageUrl = this.store.state.tasks.find((t) => t.id === id)?.url;
+    const thumb = await fetchThumbnail(url, signal, netFetch, pageUrl);
     if (!thumb || signal.aborted) return;
     if (!this.store.state.tasks.some((t) => t.id === id)) return;
     await this.writePosterBytes(id, thumb);
@@ -228,9 +230,10 @@ export class VideoXService {
   async probe(url: string, opts: DownloadOptions) {
     const trimmed = extractHttpUrl(url);
     if (!/^https?:\/\//i.test(trimmed)) throw new Error("请输入 http 或 https 视频链接");
-    const res = await probeUrl(trimmed, opts, this.caps, this.shutdown.signal);
-    const thumb = res.thumbnail
-      ? await fetchThumbnail(res.thumbnail, this.shutdown.signal, netFetch)
+    const { thumbnails, ...res } = await probeUrl(trimmed, opts, this.caps, this.shutdown.signal);
+    const candidates = thumbnails?.length ? thumbnails : res.thumbnail ? [res.thumbnail] : [];
+    const thumb = candidates.length
+      ? await fetchFirstThumbnail(candidates, this.shutdown.signal, netFetch, trimmed)
       : undefined;
     if (this.probeCache.size >= MAX_PROBE_CACHE) {
       const oldest = this.probeCache.keys().next().value;
@@ -603,9 +606,11 @@ export class VideoXService {
             throw new Error("翻译语言配置无效");
           const locale = isUiLocalePreference(s.locale) ? s.locale : DEFAULT_UI_LOCALE;
           const baseUrl = endpoint(s.baseUrl);
+          const validated = options(s);
           d.settings = {
             ...prev,
-            ...options(s),
+            ...validated,
+            proxy: validated.proxy,
             baseUrl,
             provider: s.provider,
             model: s.model,

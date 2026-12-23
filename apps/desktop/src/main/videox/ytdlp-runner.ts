@@ -184,19 +184,31 @@ function validHttpUrl(v: unknown): string | undefined {
   return /^https?:\/\//i.test(trimmed) ? trimmed : undefined;
 }
 
+export function pickThumbnails(info: { thumbnail?: unknown; thumbnails?: unknown }): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  const push = (v: unknown) => {
+    const url = validHttpUrl(v);
+    if (!url || seen.has(url)) return;
+    seen.add(url);
+    out.push(url);
+  };
+  push(info.thumbnail);
+  if (Array.isArray(info.thumbnails)) {
+    for (let i = info.thumbnails.length - 1; i >= 0; i--) {
+      const entry = info.thumbnails[i] as { url?: unknown } | undefined;
+      push(entry?.url);
+      if (out.length >= 4) break;
+    }
+  }
+  return out;
+}
+
 export function pickThumbnail(info: {
   thumbnail?: unknown;
   thumbnails?: unknown;
 }): string | undefined {
-  const direct = validHttpUrl(info.thumbnail);
-  if (direct) return direct;
-  if (!Array.isArray(info.thumbnails)) return undefined;
-  for (let i = info.thumbnails.length - 1; i >= 0; i--) {
-    const entry = info.thumbnails[i] as { url?: unknown } | undefined;
-    const url = validHttpUrl(entry?.url);
-    if (url) return url;
-  }
-  return undefined;
+  return pickThumbnails(info)[0];
 }
 
 const MAX_THUMBNAIL_BYTES = 5 * 1024 * 1024;
@@ -238,21 +250,38 @@ export function extForImageMime(mime: string): string {
   }
 }
 
-export async function fetchThumbnail(
-  url: string,
-  signal?: AbortSignal,
-  fetcher: (input: string, init?: RequestInit) => Promise<Response> = (input, init) =>
-    fetch(input, init),
-): Promise<{ bytes: Buffer; mime: string } | undefined> {
-  if (!/^https?:\/\//i.test(url)) return undefined;
-  const timeout = AbortSignal.timeout(5_000);
-  const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
+const THUMBNAIL_UA =
+  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+
+function originReferer(pageUrl?: string): string | undefined {
+  if (!pageUrl) return undefined;
   try {
+    const parsed = new URL(pageUrl);
+    if (!/^https?:$/i.test(parsed.protocol)) return undefined;
+    return `${parsed.origin}/`;
+  } catch {
+    return undefined;
+  }
+}
+
+async function fetchSingleThumbnail(
+  url: string,
+  signal: AbortSignal,
+  fetcher: (input: string, init?: RequestInit) => Promise<Response>,
+  referer?: string,
+): Promise<{ bytes: Buffer; mime: string } | "forbidden" | undefined> {
+  try {
+    const headers: Record<string, string> = {
+      Accept: "image/jpeg,image/webp,image/png,image/gif,*/*;q=0.8",
+      "User-Agent": THUMBNAIL_UA,
+      ...(referer ? { Referer: referer } : {}),
+    };
     const res = await fetcher(url, {
-      signal: combined,
-      referrerPolicy: "no-referrer",
-      headers: { Accept: "image/avif,image/webp,image/png,image/jpeg,image/*;q=0.8" },
+      signal,
+      ...(referer ? {} : { referrerPolicy: "no-referrer" }),
+      headers,
     });
+    if (res.status === 403 && !referer) return "forbidden";
     if (!res.ok) return undefined;
     const len = Number(res.headers.get("content-length"));
     if (Number.isFinite(len) && len > MAX_THUMBNAIL_BYTES) return undefined;
@@ -266,14 +295,51 @@ export async function fetchThumbnail(
   }
 }
 
+export async function fetchThumbnail(
+  url: string,
+  signal?: AbortSignal,
+  fetcher: (input: string, init?: RequestInit) => Promise<Response> = (input, init) =>
+    fetch(input, init),
+  pageUrl?: string,
+): Promise<{ bytes: Buffer; mime: string } | undefined> {
+  if (!/^https?:\/\//i.test(url)) return undefined;
+  const timeout = AbortSignal.timeout(5_000);
+  const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
+  const first = await fetchSingleThumbnail(url, combined, fetcher);
+  if (first && first !== "forbidden") return first;
+  if (first === "forbidden") {
+    const referer = originReferer(pageUrl);
+    if (referer) {
+      const retry = await fetchSingleThumbnail(url, combined, fetcher, referer);
+      if (retry && retry !== "forbidden") return retry;
+    }
+  }
+  return undefined;
+}
+
+export async function fetchFirstThumbnail(
+  urls: readonly string[],
+  signal?: AbortSignal,
+  fetcher: (input: string, init?: RequestInit) => Promise<Response> = (input, init) =>
+    fetch(input, init),
+  pageUrl?: string,
+): Promise<{ bytes: Buffer; mime: string } | undefined> {
+  for (const url of urls) {
+    if (signal?.aborted) return undefined;
+    const thumb = await fetchThumbnail(url, signal, fetcher, pageUrl);
+    if (thumb) return thumb;
+  }
+  return undefined;
+}
+
 export async function probeUrl(
   url: string,
   rawOptions: DownloadOptions,
   caps: BinaryCapabilities,
   signal: AbortSignal,
-): Promise<ProbeResult> {
+): Promise<ProbeResult & { thumbnails?: string[] }> {
   const yt = binary(caps, "yt-dlp");
-  const { browser, cookies, proxy } = options(rawOptions);
+  const { browser, cookies, proxy, sourceLang } = options(rawOptions);
   if (cookies && browser === "arc" && !caps["yt-dlp"].arc)
     throw new Error("当前 yt-dlp 不支持 Arc 登录，请选择其他浏览器");
   const args = [
@@ -290,14 +356,16 @@ export async function probeUrl(
   ];
   const info = JSON.parse(await run(yt, args, { signal }));
   if (typeof info.title !== "string" || !info.title) throw new Error("yt-dlp 未返回视频标题");
-  const sub = pickSubTrack(info);
+  const sub = pickSubTrack(info, sourceLang);
   const formats = buildFormatOptions(info.formats);
+  const thumbnails = pickThumbnails(info);
   return {
     url,
     title: info.title,
     channel: typeof info.uploader === "string" ? info.uploader : info.channel,
     duration: typeof info.duration === "number" ? info.duration : undefined,
-    thumbnail: pickThumbnail(info),
+    thumbnail: thumbnails[0],
+    thumbnails,
     subLang: sub?.lang,
     subNative: sub ? sub.flag === "--write-subs" : undefined,
     formats: formats.length ? formats : [{ quality: "best", label: "最佳画质", height: 0 }],

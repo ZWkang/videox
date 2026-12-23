@@ -8,11 +8,13 @@ import { run } from "./process";
 import { atomic, Store, validId } from "./store";
 import {
   extForImageMime,
+  fetchFirstThumbnail,
   fetchThumbnail,
   options,
   parseProgress,
   pickSubTrack,
   pickThumbnail,
+  pickThumbnails,
   readSubs,
 } from "./ytdlp-runner";
 
@@ -158,6 +160,47 @@ test("fetchThumbnail enforces no-referrer, image validation, and graceful fallba
     throw new Error("network down");
   });
   assert.equal(failed, undefined);
+});
+
+test("fetchThumbnail retries 403 with origin referer and fetchFirstThumbnail falls back across candidates", async () => {
+  const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
+  const calls: { url: string; referer?: string; referrerPolicy?: string }[] = [];
+  const retried = await fetchThumbnail(
+    "https://cdn.example.com/cover.jpg",
+    undefined,
+    async (url, init) => {
+      const headers = new Headers(init?.headers);
+      calls.push({
+        url,
+        referer: headers.get("referer") ?? undefined,
+        referrerPolicy: init?.referrerPolicy,
+      });
+      if (!headers.get("referer")) return new Response("forbidden", { status: 403 });
+      return new Response(jpeg, { status: 200, headers: { "content-type": "image/jpeg" } });
+    },
+    "https://www.douyin.com/video/123456",
+  );
+  assert.equal(retried?.mime, "image/jpeg");
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0]?.referrerPolicy, "no-referrer");
+  assert.equal(calls[1]?.referer, "https://www.douyin.com/");
+
+  const urls = pickThumbnails({
+    thumbnail: "https://cdn.example.com/broken.jpg",
+    thumbnails: [
+      { url: "https://cdn.example.com/fallback.jpg" },
+      { url: "https://cdn.example.com/broken.jpg" },
+    ],
+  });
+  assert.deepEqual(urls, [
+    "https://cdn.example.com/broken.jpg",
+    "https://cdn.example.com/fallback.jpg",
+  ]);
+  const fallback = await fetchFirstThumbnail(urls, undefined, async (url) => {
+    if (url.includes("broken")) return new Response("not found", { status: 404 });
+    return new Response(jpeg, { status: 200, headers: { "content-type": "image/jpeg" } });
+  });
+  assert.equal(fallback?.mime, "image/jpeg");
 });
 
 test("store backfills default translation languages and validates download language options", async () => {

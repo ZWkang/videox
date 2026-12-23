@@ -16,7 +16,7 @@ import {
   Trash2Icon,
   XIcon,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   DEFAULT_SOURCE_LANG,
   DEFAULT_TARGET_LANG,
@@ -60,12 +60,6 @@ const BROWSER_OPTS = [
   { value: "firefox", label: "Firefox" },
   { value: "arc", label: "Arc" },
 ] as const;
-
-function formatSize(bytes?: number) {
-  if (!bytes || bytes <= 0) return "";
-  if (bytes >= 1073741824) return `${(bytes / 1073741824).toFixed(2)} GB`;
-  return `${(bytes / 1048576).toFixed(0)} MB`;
-}
 
 export function Options({
   value,
@@ -188,7 +182,43 @@ export function DownloadsView({
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [probing, setProbing] = useState(false);
   const [probed, setProbed] = useState<ProbeResult | null>(null);
-  const [pickedQuality, setPickedQuality] = useState<DownloadOptions["quality"]>(settings.quality);
+  const [probedThumbFailed, setProbedThumbFailed] = useState(false);
+  const lastProbedKeyRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    setOpts({
+      quality: settings.quality,
+      format: settings.format,
+      cookies: settings.cookies,
+      browser: settings.browser,
+      autoTranslate: settings.autoTranslate,
+      asr: settings.asr,
+      proxy: settings.proxy,
+      sourceLang: settings.sourceLang,
+      targetLang: settings.targetLang,
+    });
+  }, [
+    settings.asr,
+    settings.autoTranslate,
+    settings.browser,
+    settings.cookies,
+    settings.format,
+    settings.proxy,
+    settings.quality,
+    settings.sourceLang,
+    settings.targetLang,
+  ]);
+
+  function updateOpts(patch: Partial<DownloadOptions>, persist = true) {
+    setOpts((prev) => ({ ...prev, ...patch }));
+    if (persist) void send({ type: "settings", settings: patch });
+  }
+
+  function commitProxy(raw: string) {
+    const trimmed = raw.trim();
+    if (trimmed === (settings.proxy ?? "")) return;
+    void send({ type: "settings", settings: { proxy: trimmed } });
+  }
 
   const qualityOpts = useMemo(
     () =>
@@ -239,25 +269,35 @@ export function DownloadsView({
   useEffect(() => {
     const urls = extractUrls(text);
     if (urls.length !== 1 || !/^https?:\/\/.+\..+/i.test(urls[0]!)) {
+      lastProbedKeyRef.current = null;
       setProbed(null);
       setProbing(false);
       return;
     }
     const targetUrl = urls[0]!;
-    if (probed?.url === targetUrl) return;
+    const proxy = opts.proxy?.trim() ?? "";
+    const probeKey = `${targetUrl}|${opts.cookies ? opts.browser : ""}|${proxy}|${opts.sourceLang ?? ""}`;
+    if (lastProbedKeyRef.current === probeKey) return;
     let cancelled = false;
     const timer = window.setTimeout(() => {
+      lastProbedKeyRef.current = probeKey;
       setProbing(true);
       void window.videox
-        .probe(targetUrl, opts)
+        .probe(targetUrl, {
+          quality: opts.quality,
+          format: opts.format,
+          cookies: opts.cookies,
+          browser: opts.browser,
+          autoTranslate: opts.autoTranslate,
+          asr: opts.asr,
+          ...(proxy ? { proxy } : {}),
+          sourceLang: opts.sourceLang,
+          targetLang: opts.targetLang,
+        })
         .then((res) => {
           if (cancelled) return;
+          setProbedThumbFailed(false);
           setProbed(res);
-          const preferred =
-            res.formats.find((f) => f.quality === opts.quality)?.quality ??
-            res.formats[0]?.quality ??
-            "best";
-          setPickedQuality(preferred);
         })
         .catch(() => {
           // Silent on background probe failure; user can still click Download directly
@@ -270,14 +310,21 @@ export function DownloadsView({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [opts, probed?.url, text]);
+  }, [opts.browser, opts.cookies, opts.proxy, opts.sourceLang, text]);
 
-  async function add(customQuality?: DownloadOptions["quality"]) {
+  async function add() {
     const urls = probed ? [probed.url] : extractUrls(text);
     if (!urls.length) return;
-    const quality = customQuality ?? (probed ? pickedQuality : opts.quality);
-    const finalOpts = { ...opts, quality };
+    const trimmedProxy = opts.proxy?.trim() ?? "";
+    const finalOpts: DownloadOptions = {
+      ...opts,
+      ...(trimmedProxy ? { proxy: trimmedProxy } : { proxy: undefined }),
+    };
     if (await send({ type: "addUrls", options: finalOpts, urls })) {
+      if (trimmedProxy !== (settings.proxy ?? "")) {
+        void send({ type: "settings", settings: { proxy: trimmedProxy } });
+      }
+      lastProbedKeyRef.current = null;
       setText("");
       setProbed(null);
     }
@@ -365,7 +412,7 @@ export function DownloadsView({
                 className="h-7 w-auto flex-none bg-transparent px-1.5 font-medium text-(--fg)/90 hover:bg-(--btn) dark:bg-transparent dark:hover:bg-(--btn)"
                 value={opts.quality}
                 options={qualityOpts}
-                onChange={(quality) => setOpts({ ...opts, quality })}
+                onChange={(quality) => updateOpts({ quality })}
               />
             </div>
 
@@ -375,7 +422,7 @@ export function DownloadsView({
                 className="h-7 w-auto flex-none bg-transparent px-1.5 font-medium text-(--fg)/90 hover:bg-(--btn) dark:bg-transparent dark:hover:bg-(--btn)"
                 value={opts.format}
                 options={FORMAT_OPTS}
-                onChange={(format) => setOpts({ ...opts, format })}
+                onChange={(format) => updateOpts({ format })}
               />
             </div>
 
@@ -384,7 +431,7 @@ export function DownloadsView({
             <label className="flex h-7 cursor-pointer items-center gap-2 rounded-(--r) px-2 text-[12px] text-(--fg)/75 transition-colors hover:bg-(--btn) hover:text-(--fg)">
               <Toggle
                 checked={opts.autoTranslate}
-                onChange={(autoTranslate) => setOpts({ ...opts, autoTranslate })}
+                onChange={(autoTranslate) => updateOpts({ autoTranslate })}
               />
               <span>{t("downloads.option.autoTranslateShort")}</span>
             </label>
@@ -411,10 +458,7 @@ export function DownloadsView({
             <div className="mt-2 rounded-xl bg-(--well) px-3.5 py-2.5 ring-1 ring-(--hair)">
               <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
                 <label className="flex items-center gap-2 text-[12px] text-(--fg)/75">
-                  <Toggle
-                    checked={opts.cookies}
-                    onChange={(cookies) => setOpts({ ...opts, cookies })}
-                  />
+                  <Toggle checked={opts.cookies} onChange={(cookies) => updateOpts({ cookies })} />
                   <span>{t("downloads.option.cookiesHint")}</span>
                 </label>
                 {opts.cookies ? (
@@ -422,7 +466,7 @@ export function DownloadsView({
                     className="w-[100px] flex-none"
                     value={opts.browser}
                     options={BROWSER_OPTS}
-                    onChange={(browser) => setOpts({ ...opts, browser })}
+                    onChange={(browser) => updateOpts({ browser })}
                   />
                 ) : null}
                 <div className="flex items-center gap-2 text-[12px] text-(--fg)/75">
@@ -431,14 +475,21 @@ export function DownloadsView({
                     className="w-[128px] flex-none"
                     value={opts.asr}
                     options={asrOpts}
-                    onChange={(asr) => setOpts({ ...opts, asr })}
+                    onChange={(asr) => updateOpts({ asr })}
                   />
                 </div>
                 <div className="flex items-center gap-2 text-[12px] text-(--fg)/75">
                   <span className="text-(--fg)/50">{t("downloads.option.proxyShort")}</span>
                   <input
                     value={opts.proxy ?? ""}
-                    onChange={(e) => setOpts({ ...opts, proxy: e.target.value })}
+                    onChange={(e) => updateOpts({ proxy: e.target.value }, false)}
+                    onBlur={(e) => commitProxy(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        commitProxy(e.currentTarget.value);
+                      }
+                    }}
                     placeholder="http://127.0.0.1:7890"
                     className={cn(inputCls, "w-[180px] font-mono")}
                   />
@@ -455,30 +506,22 @@ export function DownloadsView({
 
           {/* Probed Video Card */}
           {probed ? (
-            <div className="mt-3 rounded-xl bg-(--panel) p-3.5 shadow-sm ring-1 ring-(--accent)/35">
-              <div className="flex items-start gap-3.5">
-                {probed.thumbnail ? (
+            <div className="mt-2.5 rounded-xl bg-(--panel) p-2.5 shadow-sm ring-1 ring-(--accent)/30">
+              <div className="flex items-center gap-3">
+                {probed.thumbnail && !probedThumbFailed ? (
                   <img
                     src={probed.thumbnail}
                     alt=""
-                    className="aspect-video w-32 shrink-0 rounded-lg bg-black object-cover"
+                    onError={() => setProbedThumbFailed(true)}
+                    className="aspect-video w-24 shrink-0 rounded-lg bg-black object-cover"
                   />
                 ) : (
-                  <div className="flex aspect-video w-32 shrink-0 items-center justify-center rounded-lg bg-(--well) text-(--fg)/30">
-                    <FilmIcon className="size-5" />
+                  <div className="flex aspect-video w-24 shrink-0 items-center justify-center rounded-lg bg-(--well) text-(--fg)/30">
+                    <FilmIcon className="size-4" />
                   </div>
                 )}
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-start justify-between gap-2">
-                    <p className="line-clamp-1 text-[13.5px] font-medium text-(--fg)">
-                      {probed.title}
-                    </p>
-                    <IconBtn
-                      label={t("downloads.probe.close")}
-                      icon={XIcon}
-                      onClick={() => setProbed(null)}
-                    />
-                  </div>
+                  <p className="line-clamp-1 text-[13px] font-medium text-(--fg)">{probed.title}</p>
                   <p className="mt-1 flex flex-wrap items-center gap-2 text-[11.5px] text-(--fg)/50 tabular-nums">
                     {probed.channel ? <span>{probed.channel}</span> : null}
                     {probed.duration ? <span>{durationShort(probed.duration)}</span> : null}
@@ -489,33 +532,14 @@ export function DownloadsView({
                           ? t("downloads.probe.subNative", { lang: probed.subLang })
                           : t("downloads.probe.subAuto", { lang: probed.subLang })}
                       </span>
-                    ) : (
-                      <span className="text-(--fg)/40">{t("downloads.probe.noSub")}</span>
-                    )}
+                    ) : null}
                   </p>
-                  <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-                    {probed.formats.map((f) => {
-                      const activeFmt = pickedQuality === f.quality;
-                      return (
-                        <button
-                          key={f.quality}
-                          type="button"
-                          onClick={() => setPickedQuality(f.quality)}
-                          className={cn(
-                            "flex h-6 items-center rounded-(--r) px-2.5 text-[11.5px] tabular-nums transition-colors",
-                            activeFmt
-                              ? "bg-(--primary) font-medium text-(--primary-fg)"
-                              : "bg-(--well) text-(--fg)/75 hover:text-(--fg)",
-                          )}
-                        >
-                          {f.label}
-                          {f.fps && f.fps >= 50 ? ` ${f.fps}fps` : ""}
-                          {f.sizeBytes ? ` · ${formatSize(f.sizeBytes)}` : ""}
-                        </button>
-                      );
-                    })}
-                  </div>
                 </div>
+                <IconBtn
+                  label={t("downloads.probe.close")}
+                  icon={XIcon}
+                  onClick={() => setProbed(null)}
+                />
               </div>
             </div>
           ) : null}
