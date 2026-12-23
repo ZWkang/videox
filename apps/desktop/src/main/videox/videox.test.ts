@@ -96,7 +96,7 @@ test("runner reports nonzero exits, launch failures and pre-abort", async () => 
     run(process.execPath, ["-e", "console.error('child failure');process.exit(3)"]),
     /child failure/,
   );
-  await assert.rejects(run(join(await directory(), "missing"), []), /ENOENT/);
+  await assert.rejects(run(join(await directory(), "missing"), []), { code: "ENOENT" });
   await assert.rejects(
     async () => run(process.execPath, [], { signal: AbortSignal.abort() }),
     /abort/i,

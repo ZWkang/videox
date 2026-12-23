@@ -505,7 +505,7 @@ describe("Windows Video Studio RGBA overlay rasterizer & streaming", () => {
         ffprobePath: "/fake/ffprobe.exe",
         searchOptions: { isExecutable: () => true },
         execCommand: async (bin) => {
-          if (bin === "/fake/ffprobe.exe") {
+          if (bin.endsWith("ffprobe.exe")) {
             return {
               exitCode: 0,
               stderr: "",

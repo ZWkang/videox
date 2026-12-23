@@ -2453,7 +2453,7 @@ describe("WindowsFfmpegRecordingBackend real FFmpeg regressions", () => {
         searchOptions: { isExecutable: () => true },
         execCommand: async (binary, args, timeoutMs) => {
           recordedTimeouts.push(timeoutMs);
-          if (binary === "/fake/ffprobe.exe") {
+          if (binary.endsWith("ffprobe.exe")) {
             const target = args.at(-1) ?? "";
             const isOutput = target === recOut;
             return {
@@ -2517,7 +2517,7 @@ describe("WindowsFfmpegRecordingBackend real FFmpeg regressions", () => {
           ffprobePath: "/fake/ffprobe.exe",
           searchOptions: { isExecutable: () => true },
           execCommand: async (binary, args) => {
-            if (binary === "/fake/ffprobe.exe") {
+            if (binary.endsWith("ffprobe.exe")) {
               const target = args.at(-1) ?? "";
               const isOutput = target === dropOut;
               return {
@@ -2701,7 +2701,7 @@ describe("WindowsFfmpegRecordingBackend real FFmpeg regressions", () => {
         ffprobePath: "/fake/ffprobe.exe",
         searchOptions: { isExecutable: () => true },
         execCommand: async (binary, args, timeoutMs) => {
-          if (binary === "/fake/ffprobe.exe") {
+          if (binary.endsWith("ffprobe.exe")) {
             return {
               stdout: JSON.stringify({
                 format: { duration: "3600.0", size: String(20 * 1024 * 1024) },
@@ -2819,7 +2819,7 @@ describe("WindowsFfmpegRecordingBackend real FFmpeg regressions", () => {
           return mock.child;
         }) as unknown as typeof spawn,
         execCommand: async (binary, args) => {
-          if (binary === "/fake/ffprobe.exe") {
+          if (binary.endsWith("ffprobe.exe")) {
             return {
               stdout: JSON.stringify({
                 format: { duration: "1.0", size: "1024" },
@@ -2884,7 +2884,7 @@ describe("WindowsFfmpegRecordingBackend real FFmpeg regressions", () => {
         ffprobePath: "/fake/ffprobe.exe",
         searchOptions: { isExecutable: () => true },
         execCommand: async (binary, args) => {
-          if (binary === "/fake/ffprobe.exe") {
+          if (binary.endsWith("ffprobe.exe")) {
             const target = args.at(-1) ?? "";
             const isSource = target.endsWith("part-000.mp4");
             return {
@@ -2943,7 +2943,7 @@ describe("WindowsFfmpegRecordingBackend real FFmpeg regressions", () => {
           ffprobePath: "/fake/ffprobe.exe",
           searchOptions: { isExecutable: () => true },
           execCommand: async (binary, args) => {
-            if (binary === "/fake/ffprobe.exe") {
+            if (binary.endsWith("ffprobe.exe")) {
               return {
                 stdout: JSON.stringify({
                   format: { duration: "2.0", size: "1024" },
@@ -3136,7 +3136,7 @@ describe("WindowsFfmpegRecordingBackend real FFmpeg regressions", () => {
           ffprobePath: "/fake/ffprobe.exe",
           searchOptions: { isExecutable: () => true },
           execCommand: async (binary, args) => {
-            if (binary === "/fake/ffprobe.exe") {
+            if (binary.endsWith("ffprobe.exe")) {
               const target = args.at(-1) ?? "";
               const isSource = target.endsWith("part-000.mp4");
               return {
@@ -3223,7 +3223,7 @@ describe("WindowsFfmpegRecordingBackend real FFmpeg regressions", () => {
           ffprobePath: "/fake/ffprobe.exe",
           searchOptions: { isExecutable: () => true },
           execCommand: async (binary, args) => {
-            if (binary === "/fake/ffprobe.exe") {
+            if (binary.endsWith("ffprobe.exe")) {
               return {
                 stdout: JSON.stringify({
                   format: { duration: "2.0", size: "1024" },
@@ -6346,7 +6346,7 @@ describe("WindowsFfmpegRecordingBackend real FFmpeg regressions", () => {
               await writeFile(filePath, data, "utf8");
             },
             execCommand: async (binary, args) => {
-              if (binary === "/fake/ffprobe.exe") {
+              if (binary.endsWith("ffprobe.exe")) {
                 return {
                   stdout: JSON.stringify({
                     format: { duration: "1.0", size: "1024" },
@@ -6549,7 +6549,7 @@ describe("WindowsFfmpegRecordingBackend real FFmpeg regressions", () => {
               ffprobePath: "/fake/ffprobe.exe",
               searchOptions: { isExecutable: () => true },
               execCommand: async (binary, args) => {
-                if (binary === "/fake/ffprobe.exe") {
+                if (binary.endsWith("ffprobe.exe")) {
                   return {
                     stdout: JSON.stringify({
                       format: { duration: "1.0", size: "1024" },

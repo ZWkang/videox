@@ -5205,32 +5205,34 @@ describe("RecordingManager full lifecycle & guards", () => {
         `preserve:exported.mp4:${p14GifTs - 1}`,
         "utf8",
       );
-      // Make new exported.gif transiently unreadable during init() (0o000 -> EACCES on R_OK)
-      await chmod(p14GifRec.exportedPath, 0o000);
-      try {
-        const p14Restarted = new CaptureLibraryStore({
-          baseDir: p14Dir,
-          now: () => clock.nowMs,
-          statfsFn: async () => ({ bavail: 10_000_000, bsize: 4096 }),
-        });
-        await p14Restarted.init();
-        assert.equal(p14Restarted.getItem(p14Item.id)?.mediaKind, "gif");
-        assert.equal(
-          await p14Restarted.resolveMediaFilePath(p14Item.id, "exported"),
-          null,
-          "While winning exported.gif is unreadable, MUST fail closed (null) and never fall back to old MP4",
-        );
-        // Trigger an unrelated index persist (toggleStar) while locked to ensure winning arbitration isn't dropped
-        await p14Restarted.toggleStar(p14Item.id);
-        // Unlock exported.gif -> MUST resolve exported.gif, NEVER old exported.mp4!
-        await chmod(p14GifRec.exportedPath, 0o644);
-        assert.equal(
-          await p14Restarted.resolveMediaFilePath(p14Item.id, "exported"),
-          p14GifRec.exportedPath,
-          "Once unlocked, winning exported.gif MUST resolve instead of resurrecting old exported.mp4",
-        );
-      } finally {
-        await chmod(p14GifRec.exportedPath, 0o644).catch(() => undefined);
+      if (process.platform !== "win32") {
+        // Make new exported.gif transiently unreadable during init() (0o000 -> EACCES on R_OK)
+        await chmod(p14GifRec.exportedPath, 0o000);
+        try {
+          const p14Restarted = new CaptureLibraryStore({
+            baseDir: p14Dir,
+            now: () => clock.nowMs,
+            statfsFn: async () => ({ bavail: 10_000_000, bsize: 4096 }),
+          });
+          await p14Restarted.init();
+          assert.equal(p14Restarted.getItem(p14Item.id)?.mediaKind, "gif");
+          assert.equal(
+            await p14Restarted.resolveMediaFilePath(p14Item.id, "exported"),
+            null,
+            "While winning exported.gif is unreadable, MUST fail closed (null) and never fall back to old MP4",
+          );
+          // Trigger an unrelated index persist (toggleStar) while locked to ensure winning arbitration isn't dropped
+          await p14Restarted.toggleStar(p14Item.id);
+          // Unlock exported.gif -> MUST resolve exported.gif, NEVER old exported.mp4!
+          await chmod(p14GifRec.exportedPath, 0o644);
+          assert.equal(
+            await p14Restarted.resolveMediaFilePath(p14Item.id, "exported"),
+            p14GifRec.exportedPath,
+            "Once unlocked, winning exported.gif MUST resolve instead of resurrecting old exported.mp4",
+          );
+        } finally {
+          await chmod(p14GifRec.exportedPath, 0o644).catch(() => undefined);
+        }
       }
 
       // 5) Round-11 P1-5: Save-As unredacted A -> Copy-export redacted B MUST clear stale external savedPath
@@ -5335,53 +5337,55 @@ describe("RecordingManager full lifecycle & guards", () => {
         host: createMockHost().host,
         now: () => clock.nowMs,
       });
-      // Case A: video.json unreadable (0o000) with hasVideoEdits === true
-      await chmod(p16DocPath, 0o000);
-      try {
-        assert.equal(
-          await p16Manager.getVideoDocument(p16Item.id, { strict: true }),
-          null,
-          "Strict getVideoDocument MUST return null when video.json is unreadable",
-        );
-        const exportRes = await p16Manager.exportVideo({
-          itemId: p16Item.id,
-          preset: "mp4-original",
-          mode: "copy",
-        });
-        assert.equal(
-          exportRes.ok,
-          false,
-          "exportVideo MUST refuse exporting with empty fallback effects when video.json is unreadable",
-        );
-      } finally {
-        await chmod(p16DocPath, 0o644);
-      }
-      // Case B: legacy index with hasVideoEdits === false AND video.json unreadable -> STILL null!
-      const p16IdxPath = join(p16Dir, "index.json");
-      const p16IdxJson = JSON.parse(await readFile(p16IdxPath, "utf8")) as {
-        items: Array<{ id: string; hasVideoEdits?: boolean }>;
-      };
-      for (const entry of p16IdxJson.items) {
-        if (entry.id === p16Item.id) {
-          entry.hasVideoEdits = false;
+      if (process.platform !== "win32") {
+        // Case A: video.json unreadable (0o000) with hasVideoEdits === true
+        await chmod(p16DocPath, 0o000);
+        try {
+          assert.equal(
+            await p16Manager.getVideoDocument(p16Item.id, { strict: true }),
+            null,
+            "Strict getVideoDocument MUST return null when video.json is unreadable",
+          );
+          const exportRes = await p16Manager.exportVideo({
+            itemId: p16Item.id,
+            preset: "mp4-original",
+            mode: "copy",
+          });
+          assert.equal(
+            exportRes.ok,
+            false,
+            "exportVideo MUST refuse exporting with empty fallback effects when video.json is unreadable",
+          );
+        } finally {
+          await chmod(p16DocPath, 0o644);
         }
-      }
-      await writeFile(p16IdxPath, JSON.stringify(p16IdxJson, null, 2), "utf8");
-      const p16LegacyStore = new CaptureLibraryStore({
-        baseDir: p16Dir,
-        now: () => clock.nowMs,
-        statfsFn: async () => ({ bavail: 10_000_000, bsize: 4096 }),
-      });
-      await p16LegacyStore.init();
-      await chmod(p16DocPath, 0o000);
-      try {
-        assert.equal(
-          await p16LegacyStore.getVideoDocument(p16Item.id, { strict: true }),
-          null,
-          "Strict getVideoDocument MUST return null on legacy index (hasVideoEdits=false) when video.json is unreadable",
-        );
-      } finally {
-        await chmod(p16DocPath, 0o644);
+        // Case B: legacy index with hasVideoEdits === false AND video.json unreadable -> STILL null!
+        const p16IdxPath = join(p16Dir, "index.json");
+        const p16IdxJson = JSON.parse(await readFile(p16IdxPath, "utf8")) as {
+          items: Array<{ id: string; hasVideoEdits?: boolean }>;
+        };
+        for (const entry of p16IdxJson.items) {
+          if (entry.id === p16Item.id) {
+            entry.hasVideoEdits = false;
+          }
+        }
+        await writeFile(p16IdxPath, JSON.stringify(p16IdxJson, null, 2), "utf8");
+        const p16LegacyStore = new CaptureLibraryStore({
+          baseDir: p16Dir,
+          now: () => clock.nowMs,
+          statfsFn: async () => ({ bavail: 10_000_000, bsize: 4096 }),
+        });
+        await p16LegacyStore.init();
+        await chmod(p16DocPath, 0o000);
+        try {
+          assert.equal(
+            await p16LegacyStore.getVideoDocument(p16Item.id, { strict: true }),
+            null,
+            "Strict getVideoDocument MUST return null on legacy index (hasVideoEdits=false) when video.json is unreadable",
+          );
+        } finally {
+          await chmod(p16DocPath, 0o644);
+        }
       }
       p16Manager.dispose();
     } finally {
@@ -6106,32 +6110,34 @@ describe("RecordingManager full lifecycle & guards", () => {
         `pin:exported.mp4:${p12aUncommittedTs}`,
         "utf8",
       );
-      // Lock the backup file & target briefly during restart init so rollback stays pending
-      await chmod(p12aDir, 0o555);
-      const p12aReloaded = new CaptureLibraryStore({
-        baseDir: join(workDir, "p12a-lib"),
-        now: () => clock.nowMs,
-        statfsFn: async () => ({ bavail: 10_000_000, bsize: 4096 }),
-      });
-      try {
-        await p12aReloaded.init();
+      if (process.platform !== "win32") {
+        // Lock the backup file & target briefly during restart init so rollback stays pending
+        await chmod(p12aDir, 0o555);
+        const p12aReloaded = new CaptureLibraryStore({
+          baseDir: join(workDir, "p12a-lib"),
+          now: () => clock.nowMs,
+          statfsFn: async () => ({ bavail: 10_000_000, bsize: 4096 }),
+        });
+        try {
+          await p12aReloaded.init();
+          assert.equal(
+            await p12aReloaded.resolveMediaFilePath(p12aItem.id, "exported"),
+            null,
+            "P1-2a: Uncommitted pin + pending backup MUST fail closed while dir is read-only",
+          );
+        } finally {
+          await chmod(p12aDir, 0o755);
+        }
+        // Once unlocked, committedTs MUST still be p12aCommittedTs (not promoted to p12aUncommittedTs),
+        // so the next read restores COMMITTED_A over UNCOMMITTED_B and removes the uncommitted pin.
+        const p12aResolved = await p12aReloaded.resolveMediaFilePath(p12aItem.id, "exported");
+        assert.equal(p12aResolved, p12aTarget);
         assert.equal(
-          await p12aReloaded.resolveMediaFilePath(p12aItem.id, "exported"),
-          null,
-          "P1-2a: Uncommitted pin + pending backup MUST fail closed while dir is read-only",
+          await readFile(p12aTarget, "utf8"),
+          "COMMITTED_A",
+          "P1-2a: Next read after unlock MUST restore COMMITTED_A instead of deleting A's sole backup",
         );
-      } finally {
-        await chmod(p12aDir, 0o755);
       }
-      // Once unlocked, committedTs MUST still be p12aCommittedTs (not promoted to p12aUncommittedTs),
-      // so the next read restores COMMITTED_A over UNCOMMITTED_B and removes the uncommitted pin.
-      const p12aResolved = await p12aReloaded.resolveMediaFilePath(p12aItem.id, "exported");
-      assert.equal(p12aResolved, p12aTarget);
-      assert.equal(
-        await readFile(p12aTarget, "utf8"),
-        "COMMITTED_A",
-        "P1-2a: Next read after unlock MUST restore COMMITTED_A instead of deleting A's sole backup",
-      );
 
       // 2b) Round-12 P1-2 (indexKnown: false): committed B's leftover A .bak + B moved away +
       // corrupt index.json MUST NOT resurrect A_UNREDACTED during rebuildItemsFromDisk.
@@ -6213,35 +6219,37 @@ describe("RecordingManager full lifecycle & guards", () => {
         `invalidated:${p13Ts + 10}`,
         "utf8",
       );
-      await chmod(p13ItemDir, 0o000);
-      const p13Reloaded = new CaptureLibraryStore({
-        baseDir: p13Dir,
-        now: () => clock.nowMs,
-        statfsFn: async () => ({ bavail: 10_000_000, bsize: 4096 }),
-      });
-      try {
-        await p13Reloaded.init();
-        assert.equal(
-          await p13Reloaded.resolveMediaFilePath(p13Item.id, "exported"),
-          null,
-          "P1-3: Unreadable itemDir MUST fail closed on /exported",
-        );
-        assert.equal(
-          await p13Reloaded.getTrustedSavedPath(p13Item.id),
-          null,
-          "P1-3: Unreadable itemDir MUST fail closed on getTrustedSavedPath",
-        );
-        assert.equal(
-          await p13Reloaded.getPrimaryMediaFilePath(p13Item.id),
-          null,
-          "P1-3: Unreadable itemDir MUST fail closed on getPrimaryMediaFilePath",
-        );
-      } finally {
-        await chmod(p13ItemDir, 0o755);
+      if (process.platform !== "win32") {
+        await chmod(p13ItemDir, 0o000);
+        const p13Reloaded = new CaptureLibraryStore({
+          baseDir: p13Dir,
+          now: () => clock.nowMs,
+          statfsFn: async () => ({ bavail: 10_000_000, bsize: 4096 }),
+        });
+        try {
+          await p13Reloaded.init();
+          assert.equal(
+            await p13Reloaded.resolveMediaFilePath(p13Item.id, "exported"),
+            null,
+            "P1-3: Unreadable itemDir MUST fail closed on /exported",
+          );
+          assert.equal(
+            await p13Reloaded.getTrustedSavedPath(p13Item.id),
+            null,
+            "P1-3: Unreadable itemDir MUST fail closed on getTrustedSavedPath",
+          );
+          assert.equal(
+            await p13Reloaded.getPrimaryMediaFilePath(p13Item.id),
+            null,
+            "P1-3: Unreadable itemDir MUST fail closed on getPrimaryMediaFilePath",
+          );
+        } finally {
+          await chmod(p13ItemDir, 0o755);
+        }
+        // Once directory is readable again, backup marker restores and keeps A blocked
+        assert.equal(await p13Reloaded.resolveMediaFilePath(p13Item.id, "exported"), null);
+        assert.equal(await p13Reloaded.getTrustedSavedPath(p13Item.id), null);
       }
-      // Once directory is readable again, backup marker restores and keeps A blocked
-      assert.equal(await p13Reloaded.resolveMediaFilePath(p13Item.id, "exported"), null);
-      assert.equal(await p13Reloaded.getTrustedSavedPath(p13Item.id), null);
 
       // 4) Round-12 P1-4: Copy export B commits to library, gets superseded by C before clipboard
       // finishes, and C fails transcoding -> latestExportedPaths MUST point to B (never stale external A).
@@ -6431,44 +6439,46 @@ describe("RecordingManager full lifecycle & guards", () => {
       await p15Store.saveVideoDocument(p15Item.id, { ...baseDoc, effects: [redactBlock] });
       const p15DocPath = join(dirname(p15Store.getVideoFilePath(p15Item.id)!), "video.json");
 
-      // Step 5b: Make video.json unreadable -> copyVideoItem, exportVideo(explicit empty doc),
-      // and extractVideoFrame(explicit empty doc) MUST ALL fail closed without leaking A or overwriting video.json!
-      await chmod(p15DocPath, 0o000);
-      try {
-        const copyWhileLocked = await p15Manager.copyVideoItem(p15Item.id);
-        assert.equal(
-          copyWhileLocked.ok,
-          false,
-          "P1-5: copyVideoItem MUST fail closed when video.json is unreadable even if old exported A exists",
-        );
-        assert.equal(copiedPaths.length, 0);
-        assert.equal(p15Transcodes, 1);
+      if (process.platform !== "win32") {
+        // Step 5b: Make video.json unreadable -> copyVideoItem, exportVideo(explicit empty doc),
+        // and extractVideoFrame(explicit empty doc) MUST ALL fail closed without leaking A or overwriting video.json!
+        await chmod(p15DocPath, 0o000);
+        try {
+          const copyWhileLocked = await p15Manager.copyVideoItem(p15Item.id);
+          assert.equal(
+            copyWhileLocked.ok,
+            false,
+            "P1-5: copyVideoItem MUST fail closed when video.json is unreadable even if old exported A exists",
+          );
+          assert.equal(copiedPaths.length, 0);
+          assert.equal(p15Transcodes, 1);
 
-        const explicitExportWhileLocked = await p15Manager.exportVideo({
-          itemId: p15Item.id,
-          preset: "mp4-original",
-          mode: "copy",
-          document: baseDoc,
-        });
-        assert.equal(
-          explicitExportWhileLocked.ok,
-          false,
-          "P1-6: exportVideo with explicit fallback document MUST fail closed when on-disk video.json is unreadable",
-        );
-        assert.equal(p15Transcodes, 1);
+          const explicitExportWhileLocked = await p15Manager.exportVideo({
+            itemId: p15Item.id,
+            preset: "mp4-original",
+            mode: "copy",
+            document: baseDoc,
+          });
+          assert.equal(
+            explicitExportWhileLocked.ok,
+            false,
+            "P1-6: exportVideo with explicit fallback document MUST fail closed when on-disk video.json is unreadable",
+          );
+          assert.equal(p15Transcodes, 1);
 
-        const explicitExtractWhileLocked = await p15Manager.extractVideoFrame(p15Item.id, 500, {
-          action: "copy",
-          document: baseDoc,
-        });
-        assert.equal(
-          explicitExtractWhileLocked.ok,
-          false,
-          "P1-6: extractVideoFrame with explicit fallback document MUST fail closed when on-disk video.json is unreadable",
-        );
-        assert.equal(p15FrameExtracts, 0);
-      } finally {
-        await chmod(p15DocPath, 0o644);
+          const explicitExtractWhileLocked = await p15Manager.extractVideoFrame(p15Item.id, 500, {
+            action: "copy",
+            document: baseDoc,
+          });
+          assert.equal(
+            explicitExtractWhileLocked.ok,
+            false,
+            "P1-6: extractVideoFrame with explicit fallback document MUST fail closed when on-disk video.json is unreadable",
+          );
+          assert.equal(p15FrameExtracts, 0);
+        } finally {
+          await chmod(p15DocPath, 0o644);
+        }
       }
 
       // Step 5c: Once video.json is readable, copyVideoItem sees digest mismatch vs A -> re-exports B_REDACTED!
@@ -7097,17 +7107,19 @@ describe("RecordingManager full lifecycle & guards", () => {
         `.exported.mp4.${p11Idx.exportedVariantTimestamps[p11Item.id]! + 50}.tx-bak.bak`,
       );
       await writeFile(p11BakPath, Buffer.from("A_UNREDACTED"));
-      await chmod(p11Target, 0o644);
-      await chmod(p11ItemDir, 0o555);
-      try {
-        await assert.rejects(
-          p11Store.prepareExportTargetForOverwrite(p11Item.id, p11Target),
-          /尚未完成/,
-          "P1-1: Surviving .bak after copyFile MUST abort prepareExportTargetForOverwrite",
-        );
-        assert.equal(existsSync(p11BakPath), true);
-      } finally {
-        await chmod(p11ItemDir, 0o755);
+      if (process.platform !== "win32") {
+        await chmod(p11Target, 0o644);
+        await chmod(p11ItemDir, 0o555);
+        try {
+          await assert.rejects(
+            p11Store.prepareExportTargetForOverwrite(p11Item.id, p11Target),
+            /尚未完成/,
+            "P1-1: Surviving .bak after copyFile MUST abort prepareExportTargetForOverwrite",
+          );
+          assert.equal(existsSync(p11BakPath), true);
+        } finally {
+          await chmod(p11ItemDir, 0o755);
+        }
       }
 
       // 2a) Round-13 P1-2a: Committed B.gif with valid pin:exported.gif:<ts> behind locked A.mp4
@@ -7196,30 +7208,32 @@ describe("RecordingManager full lifecycle & guards", () => {
         Buffer.from("A_UNREDACTED"),
       );
       await writeFile(join(p12bDir, "index.json"), "{corrupt-p12b", "utf8");
-      // Make itemDir non-enumerable (0o111 = execute-only: stat(raw.mp4) works, readdir(itemDir) throws EACCES!)
-      await chmod(p12bItemDir, 0o111);
-      const p12bRebuilt = new CaptureLibraryStore({
-        baseDir: p12bDir,
-        now: () => clock.nowMs,
-        statfsFn: async () => ({ bavail: 10_000_000, bsize: 4096 }),
-      });
-      try {
-        await p12bRebuilt.init();
-        assert.equal(await p12bRebuilt.resolveMediaFilePath(p12bItem.id, "exported"), null);
-      } finally {
-        await chmod(p12bItemDir, 0o755);
+      if (process.platform !== "win32") {
+        // Make itemDir non-enumerable (0o111 = execute-only: stat(raw.mp4) works, readdir(itemDir) throws EACCES!)
+        await chmod(p12bItemDir, 0o111);
+        const p12bRebuilt = new CaptureLibraryStore({
+          baseDir: p12bDir,
+          now: () => clock.nowMs,
+          statfsFn: async () => ({ bavail: 10_000_000, bsize: 4096 }),
+        });
+        try {
+          await p12bRebuilt.init();
+          assert.equal(await p12bRebuilt.resolveMediaFilePath(p12bItem.id, "exported"), null);
+        } finally {
+          await chmod(p12bItemDir, 0o755);
+        }
+        assert.equal(
+          await p12bRebuilt.resolveMediaFilePath(p12bItem.id, "exported"),
+          null,
+          "P1-2b: First live read after EACCES clears MUST NOT restore unknown-status A .bak",
+        );
+        assert.equal(existsSync(p12bExp), false);
+        assert.equal(
+          await p12bRebuilt.getPrimaryMediaFilePath(p12bItem.id),
+          null,
+          "P1-2b/P1-3: Full invalidation after unknown-commit cleanup MUST also block raw.mp4",
+        );
       }
-      assert.equal(
-        await p12bRebuilt.resolveMediaFilePath(p12bItem.id, "exported"),
-        null,
-        "P1-2b: First live read after EACCES clears MUST NOT restore unknown-status A .bak",
-      );
-      assert.equal(existsSync(p12bExp), false);
-      assert.equal(
-        await p12bRebuilt.getPrimaryMediaFilePath(p12bItem.id),
-        null,
-        "P1-2b/P1-3: Full invalidation after unknown-commit cleanup MUST also block raw.mp4",
-      );
 
       // 2c) Round-13 P1-2c: Corrupt index.json + unreadable preserve: marker backup (mode 0o000
       // while rename in 0o755 itemDir IS allowed) MUST NOT rename unread preserve: backup into
@@ -7249,33 +7263,35 @@ describe("RecordingManager full lifecycle & guards", () => {
       const p12cMarkerBak = join(p12cItemDir, ".exported-invalidated.888888.tx-m.bak");
       await writeFile(p12cExp, Buffer.from("A_UNREDACTED"));
       await writeFile(p12cMarkerBak, "preserve:exported.mp4:100", "utf8");
-      await chmod(p12cMarkerBak, 0o000);
-      await writeFile(join(p12cDir, "index.json"), "{corrupt-p12c", "utf8");
-      const p12cRebuilt = new CaptureLibraryStore({
-        baseDir: p12cDir,
-        now: () => clock.nowMs,
-        statfsFn: async () => ({ bavail: 10_000_000, bsize: 4096 }),
-      });
-      try {
-        await p12cRebuilt.init();
+      if (process.platform !== "win32") {
+        await chmod(p12cMarkerBak, 0o000);
+        await writeFile(join(p12cDir, "index.json"), "{corrupt-p12c", "utf8");
+        const p12cRebuilt = new CaptureLibraryStore({
+          baseDir: p12cDir,
+          now: () => clock.nowMs,
+          statfsFn: async () => ({ bavail: 10_000_000, bsize: 4096 }),
+        });
+        try {
+          await p12cRebuilt.init();
+          assert.equal(
+            await p12cRebuilt.resolveMediaFilePath(p12cItem.id, "exported"),
+            null,
+            "P1-2c: Unreadable preserve: marker backup MUST fail closed without renaming it live",
+          );
+          assert.equal(
+            existsSync(p12cMarkerBak),
+            true,
+            "P1-2c: Unread preserve: marker backup MUST NOT be renamed into .exported-invalidated",
+          );
+        } finally {
+          await chmod(p12cMarkerBak, 0o644);
+        }
         assert.equal(
           await p12cRebuilt.resolveMediaFilePath(p12cItem.id, "exported"),
           null,
-          "P1-2c: Unreadable preserve: marker backup MUST fail closed without renaming it live",
+          "P1-2c: Once readable under unknown-commit status, preserve: backup MUST invalidate & keep A blocked",
         );
-        assert.equal(
-          existsSync(p12cMarkerBak),
-          true,
-          "P1-2c: Unread preserve: marker backup MUST NOT be renamed into .exported-invalidated",
-        );
-      } finally {
-        await chmod(p12cMarkerBak, 0o644);
       }
-      assert.equal(
-        await p12cRebuilt.resolveMediaFilePath(p12cItem.id, "exported"),
-        null,
-        "P1-2c: Once readable under unknown-commit status, preserve: backup MUST invalidate & keep A blocked",
-      );
 
       // 3) Round-13 P1-4: copyVideoItem() re-export MUST NOT clobber a concurrently saved newer
       // redacted document C on disk with a stale pre-await snapshot B.

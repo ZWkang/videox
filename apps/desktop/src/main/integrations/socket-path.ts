@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { homedir } from "node:os";
-import { join, win32 } from "node:path";
+import { posix, win32 } from "node:path";
 
 export const SNAP_CONTROL_SOCKET_ENV = "SNAP_CONTROL_SOCKET";
 
@@ -19,14 +19,14 @@ export function resolveDefaultUserDataDir(
   const home = options.homeDir ?? homedir();
 
   if (platform === "darwin") {
-    return join(home, "Library", "Application Support", "snap");
+    return posix.join(home, "Library", "Application Support", "snap");
   }
   if (platform === "win32") {
     const appData = env.APPDATA?.trim();
-    return appData ? join(appData, "snap") : join(home, "AppData", "Roaming", "snap");
+    return appData ? win32.join(appData, "snap") : win32.join(home, "AppData", "Roaming", "snap");
   }
   const xdgConfig = env.XDG_CONFIG_HOME?.trim();
-  return xdgConfig ? join(xdgConfig, "snap") : join(home, ".config", "snap");
+  return xdgConfig ? posix.join(xdgConfig, "snap") : posix.join(home, ".config", "snap");
 }
 
 export function resolveControlSocketPath(options: ResolveControlSocketPathOptions = {}): string {
@@ -46,7 +46,7 @@ export function resolveControlSocketPath(options: ResolveControlSocketPathOption
     const digest = createHash("sha256").update(normalized).digest("hex").slice(0, 16);
     return `\\\\.\\pipe\\snap-control-${digest}`;
   }
-  return join(userData, "control.sock");
+  return posix.join(userData, "control.sock");
 }
 
 export function isWindowsPipePath(socketPath: string): boolean {

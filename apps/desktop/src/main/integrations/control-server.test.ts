@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { createConnection, type Server } from "node:net";
 import { tmpdir } from "node:os";
@@ -18,6 +18,9 @@ const tempDirs: string[] = [];
 const activeServers: Array<ControlServer | Server> = [];
 
 async function makeTempSocketPath(): Promise<string> {
+  if (process.platform === "win32") {
+    return `\\\\.\\pipe\\snap-ctl-${randomUUID()}`;
+  }
   const dir = await mkdtemp(join(tmpdir(), "snap-ctl-"));
   tempDirs.push(dir);
   return join(dir, "c.sock");
@@ -239,7 +242,9 @@ describe("ControlServer", () => {
 
     await server.setEnabled(false);
     assert.equal(server.isListening(), false);
-    await assert.rejects(stat(socketPath));
+    if (process.platform !== "win32") {
+      await assert.rejects(stat(socketPath));
+    }
 
     assert.equal(await server.setEnabled(true), true);
     assert.equal(server.isListening(), true);
@@ -260,6 +265,7 @@ describe("ControlServer", () => {
   });
 
   it("creates missing parent directory with 0700 permissions on POSIX", async () => {
+    if (process.platform === "win32") return;
     const rootDir = await mkdtemp(join(tmpdir(), "snap-ctl-dir-"));
     tempDirs.push(rootDir);
     const nestedDir = join(rootDir, "private-sock-dir");
@@ -268,12 +274,10 @@ describe("ControlServer", () => {
     activeServers.push(server);
 
     assert.equal(await server.start(), true);
-    if (process.platform !== "win32") {
-      const dirInfo = await stat(nestedDir);
-      assert.equal(dirInfo.mode & 0o777, 0o700);
-      const sockInfo = await stat(socketPath);
-      assert.equal(sockInfo.mode & 0o777, 0o600);
-    }
+    const dirInfo = await stat(nestedDir);
+    assert.equal(dirInfo.mode & 0o777, 0o700);
+    const sockInfo = await stat(socketPath);
+    assert.equal(sockInfo.mode & 0o777, 0o600);
   });
 
   it("preserves earlier async reply ordering before sending overflow error and closing half-open socket", async () => {
@@ -358,19 +362,22 @@ describe("ControlServer", () => {
     );
     assert.equal((JSON.parse(statusLines[0]!) as ControlProtocolResponse).ok, true);
 
-    // Regular file must never be unlinked
-    const regularPath = await makeTempSocketPath();
-    await writeFile(regularPath, "keep-me", "utf8");
-    const nonSocketServer = new ControlServer({
-      socketPath: regularPath,
-      handlers: createMockHandlers(),
-    });
-    activeServers.push(nonSocketServer);
-    assert.equal(await nonSocketServer.start(), false);
-    assert.equal((await stat(regularPath)).isFile(), true);
+    // Regular file must never be unlinked (POSIX filesystem sockets only)
+    if (process.platform !== "win32") {
+      const regularPath = await makeTempSocketPath();
+      await writeFile(regularPath, "keep-me", "utf8");
+      const nonSocketServer = new ControlServer({
+        socketPath: regularPath,
+        handlers: createMockHandlers(),
+      });
+      activeServers.push(nonSocketServer);
+      assert.equal(await nonSocketServer.start(), false);
+      assert.equal((await stat(regularPath)).isFile(), true);
+    }
   });
 
   it("reclaims a stale Unix socket after an ungraceful exit (ECONNREFUSED)", async () => {
+    if (process.platform === "win32") return;
     const socketPath = await makeTempSocketPath();
     // Create a socket file, then destroy the underlying listener by opening a server in a child
     // or using a raw net.Server whose socket file is left behind via fd leak simulation:
