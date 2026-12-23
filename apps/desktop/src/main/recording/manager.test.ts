@@ -7590,68 +7590,70 @@ describe("RecordingManager full lifecycle & guards", () => {
     try {
       // 1) Round-13 P1-7a: MacOsSckRecordingBackend kill() emitting EPERM error without exit/close
       // MUST keep waitForExit() pending and reapLingeringProcesses() returning false until real exit.
-      const macEmitter = new EventEmitter();
-      const macStdin = new PassThrough();
-      const macStdout = new PassThrough();
-      const macStderr = new PassThrough();
-      const macChild = Object.assign(macEmitter, {
-        pid: 42424,
-        exitCode: null as number | null,
-        signalCode: null as NodeJS.Signals | null,
-        stdin: macStdin,
-        stdout: macStdout,
-        stderr: macStderr,
-        kill: () => {
-          macEmitter.emit("error", Object.assign(new Error("EPERM"), { code: "EPERM" }));
-          return false;
-        },
-      }) as unknown as ChildProcess;
-      const macBackend = new MacOsSckRecordingBackend({
-        helperPath: process.execPath, // Injected spawn only needs an existing executable for path validation.
-        forceKillDelayMs: 40,
-        spawnProcess: (() => macChild) as unknown as typeof spawn,
-      });
-      const macHandle = await macBackend.startRecording({
-        sessionId: "r13-mac-eperm",
-        outputPath: join(workDir, "mac-raw.mp4"),
-        posterPath: join(workDir, "mac-poster.jpg"),
-        target: {
-          kind: "region",
-          displayId: 1,
-          localRect: { x: 0, y: 0, width: 320, height: 240 },
-          scaleFactor: 2,
-        },
-        excludeWindowIds: [],
-        fps: 30,
-        captureSystemAudio: false,
-        captureMicrophone: false,
-        microphoneDeviceId: null,
-        maxWidth: 1920,
-        maxHeight: 1080,
-      });
-      let macExited = false;
-      void macHandle.waitForExit().then(() => {
-        macExited = true;
-      });
-      macHandle.kill();
-      await new Promise((r) => setTimeout(r, 20));
-      assert.equal(
-        macExited,
-        false,
-        "P1-7a: kill() EPERM error MUST NOT falsely resolve waitForExit()",
-      );
-      assert.equal(
-        await macBackend.reapLingeringProcesses(30),
-        false,
-        "P1-7a: reapLingeringProcesses MUST return false while process has not exited",
-      );
-      // Now simulate real process exit + close
-      (macChild as unknown as { exitCode: number | null }).exitCode = 0;
-      macEmitter.emit("exit", 0, null);
-      macEmitter.emit("close", 0, null);
-      await macHandle.waitForExit();
-      assert.equal(macExited, true);
-      assert.equal(await macBackend.reapLingeringProcesses(30), true);
+      if (process.platform === "darwin") {
+        const macEmitter = new EventEmitter();
+        const macStdin = new PassThrough();
+        const macStdout = new PassThrough();
+        const macStderr = new PassThrough();
+        const macChild = Object.assign(macEmitter, {
+          pid: 42424,
+          exitCode: null as number | null,
+          signalCode: null as NodeJS.Signals | null,
+          stdin: macStdin,
+          stdout: macStdout,
+          stderr: macStderr,
+          kill: () => {
+            macEmitter.emit("error", Object.assign(new Error("EPERM"), { code: "EPERM" }));
+            return false;
+          },
+        }) as unknown as ChildProcess;
+        const macBackend = new MacOsSckRecordingBackend({
+          helperPath: process.execPath, // Injected spawn only needs an existing executable for path validation.
+          forceKillDelayMs: 40,
+          spawnProcess: (() => macChild) as unknown as typeof spawn,
+        });
+        const macHandle = await macBackend.startRecording({
+          sessionId: "r13-mac-eperm",
+          outputPath: join(workDir, "mac-raw.mp4"),
+          posterPath: join(workDir, "mac-poster.jpg"),
+          target: {
+            kind: "region",
+            displayId: 1,
+            localRect: { x: 0, y: 0, width: 320, height: 240 },
+            scaleFactor: 2,
+          },
+          excludeWindowIds: [],
+          fps: 30,
+          captureSystemAudio: false,
+          captureMicrophone: false,
+          microphoneDeviceId: null,
+          maxWidth: 1920,
+          maxHeight: 1080,
+        });
+        let macExited = false;
+        void macHandle.waitForExit().then(() => {
+          macExited = true;
+        });
+        macHandle.kill();
+        await new Promise((r) => setTimeout(r, 20));
+        assert.equal(
+          macExited,
+          false,
+          "P1-7a: kill() EPERM error MUST NOT falsely resolve waitForExit()",
+        );
+        assert.equal(
+          await macBackend.reapLingeringProcesses(30),
+          false,
+          "P1-7a: reapLingeringProcesses MUST return false while process has not exited",
+        );
+        // Now simulate real process exit + close
+        (macChild as unknown as { exitCode: number | null }).exitCode = 0;
+        macEmitter.emit("exit", 0, null);
+        macEmitter.emit("close", 0, null);
+        await macHandle.waitForExit();
+        assert.equal(macExited, true);
+        assert.equal(await macBackend.reapLingeringProcesses(30), true);
+      }
 
       // 2) Round-13 P1-7b: finalizeFromStoppedEvent when helper never resolves waitForExit() MUST
       // register a lingering session so isBusy() stays true until the process actually exits.

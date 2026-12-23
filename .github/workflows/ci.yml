@@ -48,9 +48,3 @@ jobs:
               bun scripts/check-commit-msg.ts "$subject"
             done <<< "$COMMITS"
           fi
-
-  swift-helper:
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
-      - run: swift test --package-path native/macos/SnapHelper

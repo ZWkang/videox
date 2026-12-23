@@ -27,7 +27,7 @@
     "test": "bun test",
     "test:e2e": "bun run desktop:build && bun test ./apps/desktop/e2e/videox-player.e2e.ts",
     "check": "bun run fmt:check && bun run lint && bun run typecheck && bun run secrets:check && bun test",
-    "prepare": "git rev-parse --is-inside-work-tree >/dev/null 2>&1 && git config core.hooksPath .githooks || true"
+    "prepare": "bun scripts/setup-git-hooks.ts"
   },
   "devDependencies": {
     "@types/bun": "^1.4.5",
