@@ -112,6 +112,39 @@ export interface ExportOptions {
   clipStart?: number;
   clipEnd?: number;
 }
+export const TRANSLATION_LANGUAGES = [
+  { code: "zh-CN", label: "简体中文", promptName: "简体中文" },
+  { code: "zh-TW", label: "繁體中文", promptName: "繁体中文" },
+  { code: "en", label: "English（英语）", promptName: "English" },
+  { code: "ja", label: "日本語（日语）", promptName: "日本語（自然地道的日语）" },
+  { code: "ko", label: "한국어（韩语）", promptName: "한국어（自然地道的韩语）" },
+  { code: "fr", label: "Français（法语）", promptName: "Français（自然地道的法语）" },
+  { code: "de", label: "Deutsch（德语）", promptName: "Deutsch（自然地道的德语）" },
+  { code: "es", label: "Español（西班牙语）", promptName: "Español（自然地道的西班牙语）" },
+  { code: "ru", label: "Русский（俄语）", promptName: "Русский（自然地道的俄语）" },
+  { code: "pt", label: "Português（葡萄牙语）", promptName: "Português（自然地道的葡萄牙语）" },
+  { code: "ar", label: "العربية（阿拉伯语）", promptName: "العربية（自然地道的阿拉伯语）" },
+] as const;
+
+export type TranslationTargetLang = (typeof TRANSLATION_LANGUAGES)[number]["code"];
+export type TranslationSourceLang = "auto" | TranslationTargetLang;
+
+export const DEFAULT_SOURCE_LANG: TranslationSourceLang = "auto";
+export const DEFAULT_TARGET_LANG: TranslationTargetLang = "zh-CN";
+
+export function isTranslationTargetLang(value: unknown): value is TranslationTargetLang {
+  return typeof value === "string" && TRANSLATION_LANGUAGES.some((lang) => lang.code === value);
+}
+
+export function isTranslationSourceLang(value: unknown): value is TranslationSourceLang {
+  return value === "auto" || isTranslationTargetLang(value);
+}
+
+export function getTranslationLangLabel(code: TranslationSourceLang): string {
+  if (code === "auto") return "自动识别";
+  return TRANSLATION_LANGUAGES.find((lang) => lang.code === code)?.label ?? code;
+}
+
 export interface DownloadOptions {
   quality: "best" | "2160" | "1440" | "1080" | "720" | "480" | "360";
   format: "mp4" | "mkv";
@@ -120,6 +153,8 @@ export interface DownloadOptions {
   autoTranslate: boolean;
   asr: "off" | "mlx_whisper" | "whisper";
   proxy?: string;
+  sourceLang?: TranslationSourceLang;
+  targetLang?: TranslationTargetLang;
 }
 export interface VideoFormatOption {
   quality: DownloadOptions["quality"];
@@ -148,6 +183,8 @@ export interface VideoXSettings extends DownloadOptions {
   hasApiKey: boolean;
   keyPreview: string;
   batchSize: number;
+  sourceLang: TranslationSourceLang;
+  targetLang: TranslationTargetLang;
 }
 export interface VideoMetadata {
   width: number;
@@ -175,11 +212,14 @@ export interface VideoTask {
   eta?: string;
   total?: string;
   meta?: VideoMetadata;
+  hasPoster?: boolean;
   count: number;
   translated?: number;
   reviewed: number;
   revision: number;
   opened?: number;
+  sourceLang?: TranslationSourceLang;
+  targetLang?: TranslationTargetLang;
   summary?: VideoSummary;
 }
 export type BinaryName = "ffmpeg" | "ffprobe" | "yt-dlp" | "mlx_whisper" | "whisper";

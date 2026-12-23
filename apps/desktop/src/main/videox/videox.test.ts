@@ -6,7 +6,15 @@ import { afterEach, test } from "node:test";
 import { endpoint } from "./llm-translator";
 import { run } from "./process";
 import { atomic, Store, validId } from "./store";
-import { options, parseProgress, readSubs } from "./ytdlp-runner";
+import {
+  extForImageMime,
+  fetchThumbnail,
+  options,
+  parseProgress,
+  pickSubTrack,
+  pickThumbnail,
+  readSubs,
+} from "./ytdlp-runner";
 
 const dirs: string[] = [];
 async function directory() {
@@ -91,4 +99,108 @@ test("runner reports nonzero exits, launch failures and pre-abort", async () => 
     async () => run(process.execPath, [], { signal: AbortSignal.abort() }),
     /abort/i,
   );
+});
+
+test("pickThumbnail falls back to thumbnails list and rejects non-http URLs", () => {
+  assert.equal(
+    pickThumbnail({ thumbnail: "http://i0.hdslb.com/bfs/archive/demo.jpg" }),
+    "http://i0.hdslb.com/bfs/archive/demo.jpg",
+  );
+  assert.equal(
+    pickThumbnail({
+      thumbnail: "file:///etc/passwd",
+      thumbnails: [
+        { url: "https://cdn.example.com/small.jpg" },
+        { url: "https://cdn.example.com/large.webp" },
+      ],
+    }),
+    "https://cdn.example.com/large.webp",
+  );
+  assert.equal(pickThumbnail({ thumbnail: "javascript:alert(1)", thumbnails: [] }), undefined);
+});
+
+test("fetchThumbnail enforces no-referrer, image validation, and graceful fallback", async () => {
+  const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
+  let capturedInit: RequestInit | undefined;
+  const ok = await fetchThumbnail(
+    "http://i0.hdslb.com/cover.jpg",
+    undefined,
+    async (_url, init) => {
+      capturedInit = init;
+      return new Response(jpeg, {
+        status: 200,
+        headers: { "content-type": "application/octet-stream" },
+      });
+    },
+  );
+  assert.equal(capturedInit?.referrerPolicy, "no-referrer");
+  assert.equal(ok?.mime, "image/jpeg");
+  assert.equal(extForImageMime(ok!.mime), ".jpg");
+  assert.equal(extForImageMime("image/webp"), ".webp");
+
+  const html = await fetchThumbnail(
+    "https://example.com/blocked",
+    undefined,
+    async () =>
+      new Response("<html>403</html>", { status: 200, headers: { "content-type": "text/html" } }),
+  );
+  assert.equal(html, undefined);
+
+  const svg = await fetchThumbnail(
+    "https://example.com/x.svg",
+    undefined,
+    async () =>
+      new Response("<svg/>", { status: 200, headers: { "content-type": "image/svg+xml" } }),
+  );
+  assert.equal(svg, undefined);
+
+  const failed = await fetchThumbnail("https://example.com/err", undefined, async () => {
+    throw new Error("network down");
+  });
+  assert.equal(failed, undefined);
+});
+
+test("store backfills default translation languages and validates download language options", async () => {
+  const dir = await directory();
+  await writeFile(
+    join(dir, "state.json"),
+    JSON.stringify({
+      tasks: [],
+      terms: [],
+      settings: {
+        appearance: "dark",
+        downloadDir: dir,
+        quality: "1080",
+        format: "mp4",
+        cookies: false,
+        browser: "chrome",
+        asr: "off",
+        autoTranslate: false,
+        exportFormat: "mkv",
+        provider: "DeepSeek",
+        model: "deepseek-chat",
+        baseUrl: "https://api.deepseek.com/v1",
+        hasApiKey: false,
+        keyPreview: "",
+        batchSize: 25,
+      },
+    }),
+  );
+  const store = new Store(dir, vault);
+  await store.init(dir);
+  assert.equal(store.state.settings.sourceLang, "auto");
+  assert.equal(store.state.settings.targetLang, "zh-CN");
+
+  const valid = options({
+    ...store.state.settings,
+    sourceLang: "ja",
+    targetLang: "en",
+  });
+  assert.equal(valid.sourceLang, "ja");
+  assert.equal(valid.targetLang, "en");
+  assert.throws(() => options({ ...store.state.settings, targetLang: "auto" as unknown as "en" }));
+  assert.deepEqual(pickSubTrack({ subtitles: { en: [], ko: [] } }, "ko"), {
+    flag: "--write-subs",
+    lang: "ko",
+  });
 });

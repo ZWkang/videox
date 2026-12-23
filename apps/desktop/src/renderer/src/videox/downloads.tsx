@@ -17,7 +17,14 @@ import {
   XIcon,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import type { DownloadOptions, ProbeResult, VideoTask, VideoXSnapshot } from "@snap/core";
+import {
+  DEFAULT_SOURCE_LANG,
+  DEFAULT_TARGET_LANG,
+  type DownloadOptions,
+  type ProbeResult,
+  type VideoTask,
+  type VideoXSnapshot,
+} from "@snap/core";
 import { Btn, Field, IconBtn, Seg, Toggle } from "@snap/design/pages/videox/app/kit";
 import { cn } from "../../../../../../packages/design/src/lib/utils";
 import {
@@ -29,6 +36,8 @@ import {
   notice,
   poster,
   send,
+  SOURCE_LANG_OPTS,
+  TARGET_LANG_OPTS,
 } from "./common";
 
 function extractUrls(raw: string): string[] {
@@ -126,6 +135,24 @@ export function Options({
         />
         <span className="text-[11.5px] text-(--fg)/45">下载完立即翻译字幕</span>
       </Field>
+      {value.autoTranslate ? (
+        <>
+          <Field label="源语言">
+            <LabeledSelect
+              value={value.sourceLang ?? DEFAULT_SOURCE_LANG}
+              options={SOURCE_LANG_OPTS}
+              onChange={(sourceLang) => change({ sourceLang })}
+            />
+          </Field>
+          <Field label="目标语言">
+            <LabeledSelect
+              value={value.targetLang ?? DEFAULT_TARGET_LANG}
+              options={TARGET_LANG_OPTS}
+              onChange={(targetLang) => change({ targetLang })}
+            />
+          </Field>
+        </>
+      ) : null}
       <Field label="语音识别">
         <LabeledSelect value={value.asr} options={ASR_OPTS} onChange={(asr) => change({ asr })} />
       </Field>

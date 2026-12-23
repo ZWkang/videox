@@ -92,6 +92,31 @@
   --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
   --duration-fast: 140ms;
   --duration-panel: 200ms;
+
+  /* transitions-ds semantic motion tokens */
+  --duration-stagger: 40ms;
+  --duration-micro: 80ms;
+  --duration-quick: 150ms;
+  --duration-medium: 350ms;
+  --duration-slow: 400ms;
+  --ease-smooth-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-bounce: cubic-bezier(0.34, 1.36, 0.64, 1);
+
+  --motion-hover-in: 120ms;
+  --motion-hover-out: 200ms;
+  --motion-press: var(--duration-micro);
+  --motion-release: var(--duration-quick);
+  --motion-press-scale: 0.97;
+  --motion-press-scale-icon: 0.95;
+
+  --motion-overlay-enter: 250ms;
+  --motion-overlay-exit: var(--duration-quick);
+  --motion-slide: 250ms;
+  --motion-stagger: var(--duration-stagger);
+  --motion-distance-enter: 4px;
+
+  --motion-ease: var(--ease-smooth-out);
+  --motion-ease-pop: var(--ease-bounce);
 }
 
 .dark {
@@ -253,6 +278,152 @@
   );
 }
 
+/* VideoX motion recipes (transitions-ds / transitions-polish) */
+@keyframes vx-overlay-in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--motion-distance-enter)) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes vx-backdrop-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes vx-menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(-2px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes vx-panel-in {
+  from {
+    opacity: 0;
+    transform: translateY(calc(var(--motion-distance-enter) * -1));
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes vx-float-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes vx-pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.55);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.vx-press {
+  transition-property: background-color, color, border-color, filter, transform;
+  transition-duration:
+    var(--motion-hover-out), var(--motion-hover-out), var(--motion-hover-out),
+    var(--motion-hover-out), var(--motion-release);
+  transition-timing-function: var(--motion-ease);
+}
+
+@media (hover: hover) {
+  .vx-press:hover:not(:disabled) {
+    transition-duration:
+      var(--motion-hover-in), var(--motion-hover-in), var(--motion-hover-in),
+      var(--motion-hover-in), var(--motion-release);
+  }
+}
+
+.vx-press:active:not(:disabled) {
+  transform: scale(var(--motion-press-scale));
+  transition-duration: var(--motion-press);
+}
+
+.vx-press-icon {
+  transition-property: background-color, color, transform;
+  transition-duration: var(--motion-hover-out), var(--motion-hover-out), var(--motion-release);
+  transition-timing-function: var(--motion-ease);
+}
+
+@media (hover: hover) {
+  .vx-press-icon:hover:not(:disabled) {
+    transition-duration: var(--motion-hover-in), var(--motion-hover-in), var(--motion-release);
+  }
+}
+
+.vx-press-icon:active:not(:disabled) {
+  transform: scale(var(--motion-press-scale-icon));
+  transition-duration: var(--motion-press);
+}
+
+.vx-enter-overlay {
+  animation: vx-overlay-in var(--motion-overlay-enter) var(--motion-ease) both;
+}
+
+.vx-enter-backdrop {
+  animation: vx-backdrop-in var(--motion-overlay-enter) var(--motion-ease) both;
+}
+
+.vx-enter-menu {
+  transform-origin: top left;
+  animation: vx-menu-in 180ms var(--motion-ease) both;
+}
+
+.vx-enter-panel {
+  animation: vx-panel-in 220ms var(--motion-ease) both;
+}
+
+.vx-enter-float {
+  animation: vx-float-in 200ms var(--motion-ease) both;
+}
+
+.vx-pop {
+  animation: vx-pop-in 180ms var(--motion-ease-pop) both;
+}
+
+.vx-stagger-item {
+  animation: vx-panel-in 220ms var(--motion-ease) both;
+  animation-delay: calc(var(--stagger-i, 0) * var(--motion-stagger));
+}
+
+.vx-shimmer-text {
+  background-image: linear-gradient(
+    105deg,
+    color-mix(in srgb, var(--fg, var(--foreground)) 48%, transparent) 28%,
+    var(--accent-text, var(--foreground)) 50%,
+    color-mix(in srgb, var(--fg, var(--foreground)) 48%, transparent) 72%
+  );
+  background-size: 240% 100%;
+  background-clip: text;
+  color: transparent;
+  animation: snap-shimmer-sweep 2s linear infinite;
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;
@@ -273,6 +444,19 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-press-scale: 1;
+    --motion-press-scale-icon: 1;
+    --motion-distance-enter: 0px;
+    --motion-ease-pop: var(--motion-ease);
+  }
+
+  .vx-shimmer-text {
+    animation: none;
+    background-image: none;
+    color: var(--accent-text, var(--foreground));
+  }
+
   *,
   *::before,
   *::after {

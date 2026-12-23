@@ -5,6 +5,8 @@ import type {
   ProbeResult,
   SubtitleCue,
   SubtitleStyle,
+  TranslationSourceLang,
+  TranslationTargetLang,
   VideoXSettings,
   VideoXSnapshot,
 } from "@snap/core";
@@ -88,7 +90,14 @@ export type VideoXCommand =
   | { type: "splitCue"; id: string; cueId: number; splitAt?: number; revision: number }
   | { type: "replaceAll"; id: string; find: string; replace: string; revision: number }
   | { type: "shiftCues"; id: string; offsetSec: number; revision: number }
-  | { type: "translate"; id: string; ids?: number[] }
+  | {
+      type: "translate";
+      id: string;
+      ids?: number[];
+      sourceLang?: TranslationSourceLang;
+      targetLang?: TranslationTargetLang;
+      force?: boolean;
+    }
   | { type: "generateSubs"; id: string; asr?: DownloadOptions["asr"]; autoTranslate?: boolean }
   | {
       type: "edit";

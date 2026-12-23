@@ -15,7 +15,16 @@ import { useCallback, useEffect, useState } from "react";
 import type { ExportFormat, VideoTask, VideoXSettings, VideoXSnapshot } from "@snap/core";
 import { Btn, Field, Group, IconBtn, Radio, Seg, Toolbar } from "@snap/design/pages/videox/app/kit";
 import { cn } from "../../../../../../packages/design/src/lib/utils";
-import { durationShort, EXPORT_META, inputCls, LabeledSelect, poster, send } from "./common";
+import {
+  durationShort,
+  EXPORT_META,
+  inputCls,
+  LabeledSelect,
+  poster,
+  send,
+  SOURCE_LANG_OPTS,
+  TARGET_LANG_OPTS,
+} from "./common";
 import { Options } from "./downloads";
 
 const PROVIDER_DEFAULTS: Record<VideoXSettings["provider"], { baseUrl: string; model: string }> = {
@@ -498,7 +507,30 @@ export function SettingsView({ data }: { data: VideoXSnapshot }) {
             </Group>
           ) : null}
 
-          {tab === "翻译引擎" ? <ModelsSection value={s} /> : null}
+          {tab === "翻译引擎" ? (
+            <>
+              <Group title="默认翻译语言">
+                <Field label="源语言">
+                  <LabeledSelect
+                    value={s.sourceLang}
+                    options={SOURCE_LANG_OPTS}
+                    onChange={(sourceLang) => updateSettings({ sourceLang })}
+                  />
+                </Field>
+                <Field label="目标语言">
+                  <LabeledSelect
+                    value={s.targetLang}
+                    options={TARGET_LANG_OPTS}
+                    onChange={(targetLang) => updateSettings({ targetLang })}
+                  />
+                </Field>
+                <p className="mt-2 text-[11.5px] leading-relaxed text-(--fg)/45">
+                  默认开启源语言自动识别，支持定向翻译为多国语言；也可在编辑器或下载任务中单独指定。
+                </p>
+              </Group>
+              <ModelsSection value={s} />
+            </>
+          ) : null}
 
           {tab === "导出" ? (
             <Group title="默认导出方式">

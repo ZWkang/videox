@@ -1,5 +1,13 @@
 import { CheckIcon, type LucideIcon } from "lucide-react";
-import { type CSSProperties, type MouseEvent, type ReactNode, useEffect, useState } from "react";
+import { motion } from "motion/react";
+import {
+  type CSSProperties,
+  type MouseEvent,
+  type ReactNode,
+  useEffect,
+  useId,
+  useState,
+} from "react";
 import {
   Select,
   SelectContent,
@@ -41,7 +49,7 @@ export function IconBtn({
       side={side}
       onClick={onClick}
       className={cn(
-        "h-7 gap-1.5 rounded-(--r) text-[12px] transition-colors",
+        "vx-press-icon h-7 gap-1.5 rounded-(--r) text-[12px]",
         text ? "px-2" : "w-7",
         active
           ? "bg-(--fg)/[0.1] text-(--fg)"
@@ -74,7 +82,7 @@ export function Btn({
       type="button"
       onClick={onClick}
       className={cn(
-        "flex h-7 items-center justify-center gap-1.5 rounded-(--r) px-3 text-[12px] font-medium whitespace-nowrap transition-colors outline-none focus-visible:shadow-[0_0_0_3px_var(--accent-ring)]",
+        "vx-press flex h-7 items-center justify-center gap-1.5 rounded-(--r) px-3 text-[12px] font-medium whitespace-nowrap outline-none focus-visible:shadow-[0_0_0_3px_var(--accent-ring)]",
         primary
           ? "bg-(--primary) text-(--primary-fg) hover:brightness-105"
           : cn("bg-(--btn) hover:bg-(--btn-hover)", danger ? "text-(--danger)" : "text-(--fg)/90"),
@@ -158,23 +166,32 @@ export function Seg<T extends string>({
   onChange: (v: T) => void;
   full?: boolean;
 }) {
+  const segId = useId();
   return (
     <div className={cn("flex h-[26px] rounded-(--r) bg-(--well) p-[2px]", full && "w-full")}>
-      {options.map((o) => (
-        <button
-          key={o}
-          type="button"
-          onClick={() => onChange(o)}
-          className={cn(
-            "flex-1 rounded-(--r-sm) px-2.5 text-[12px] whitespace-nowrap transition-colors",
-            value === o
-              ? "bg-(--seg-on) text-(--fg) shadow-(--seg-shadow)"
-              : "text-(--fg)/55 hover:text-(--fg)/85",
-          )}
-        >
-          {o}
-        </button>
-      ))}
+      {options.map((o) => {
+        const selected = value === o;
+        return (
+          <button
+            key={o}
+            type="button"
+            onClick={() => onChange(o)}
+            className={cn(
+              "relative flex-1 rounded-(--r-sm) px-2.5 text-[12px] whitespace-nowrap transition-colors duration-(--motion-hover-in) ease-(--motion-ease)",
+              selected ? "text-(--fg)" : "text-(--fg)/55 hover:text-(--fg)/85",
+            )}
+          >
+            {selected ? (
+              <motion.span
+                layoutId={`vx-seg-${segId}`}
+                transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                className="absolute inset-0 rounded-(--r-sm) bg-(--seg-on) shadow-(--seg-shadow)"
+              />
+            ) : null}
+            <span className="relative z-10">{o}</span>
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -275,7 +292,7 @@ export function Check({
           : "shadow-[inset_0_0_0_1px_var(--track)] hover:shadow-[inset_0_0_0_1px_var(--fg)]",
       )}
     >
-      {checked ? <CheckIcon className="size-[10px]" strokeWidth={3.2} /> : null}
+      {checked ? <CheckIcon className="vx-pop size-[10px]" strokeWidth={3.2} /> : null}
     </button>
   );
 }
@@ -305,7 +322,7 @@ export function Radio({
           checked ? "bg-(--accent-strong)" : "shadow-[inset_0_0_0_1px_var(--track)]",
         )}
       >
-        {checked ? <span className="size-[5px] rounded-full bg-white" /> : null}
+        {checked ? <span className="vx-pop size-[5px] rounded-full bg-white" /> : null}
       </span>
       <span className="min-w-0">
         <span className={cn("block text-[12.5px]", checked ? "text-(--fg)" : "text-(--fg)/75")}>
@@ -368,7 +385,7 @@ export function BatchBar({
   children: ReactNode;
 }) {
   return (
-    <div className="flex h-[34px] shrink-0 items-center gap-1.5 border-b border-(--line) bg-(--sel) px-3 text-[12px]">
+    <div className="vx-enter-panel flex h-[34px] shrink-0 items-center gap-1.5 border-b border-(--line) bg-(--sel) px-3 text-[12px]">
       <span className="mr-2 text-(--fg)/85 tabular-nums">已选 {count} 项</span>
       {children}
       <button type="button" onClick={onClear} className="ml-auto text-(--fg)/55 hover:text-(--fg)">
@@ -415,7 +432,7 @@ export function useContextMenu() {
   const node = menu ? (
     <div
       role="menu"
-      className="fixed z-50 min-w-[200px] rounded-(--r-lg) bg-(--menu) p-[5px] text-[13px] text-(--fg)/90 shadow-[0_0_0_0.5px_var(--hair),0_12px_32px_rgba(0,0,0,0.28)]"
+      className="vx-enter-menu fixed z-50 min-w-[200px] rounded-(--r-lg) bg-(--menu) p-[5px] text-[13px] text-(--fg)/90 shadow-[0_0_0_0.5px_var(--hair),0_12px_32px_rgba(0,0,0,0.28)]"
       style={{ left: menu.x, top: menu.y }}
     >
       {menu.items.map((item, i) =>

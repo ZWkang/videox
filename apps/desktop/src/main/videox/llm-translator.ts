@@ -6,6 +6,7 @@ import {
   translationPrompt,
   type GlossaryTerm,
   type SubtitleCue,
+  type TranslationLangConfig,
   type VideoSummary,
   type VideoXSettings,
 } from "@snap/core";
@@ -88,7 +89,12 @@ export async function summarizeVideo(
   signal: AbortSignal,
 ): Promise<VideoSummary> {
   if (!cues.length) throw new Error("当前视频没有字幕内容可供总结");
-  const raw = await complete(settings, key, summaryPrompt(title, cues), signal);
+  const raw = await complete(
+    settings,
+    key,
+    summaryPrompt(title, cues, settings.targetLang),
+    signal,
+  );
   return parseSummary(raw);
 }
 async function translateGroup(
@@ -97,9 +103,14 @@ async function translateGroup(
   settings: VideoXSettings,
   key: string,
   signal: AbortSignal,
+  lang?: TranslationLangConfig,
 ): Promise<Map<number, string>> {
   signal.throwIfAborted();
-  const raw = await complete(settings, key, translationPrompt(batch, terms), signal);
+  const effectiveLang: TranslationLangConfig = {
+    sourceLang: lang?.sourceLang ?? settings.sourceLang,
+    targetLang: lang?.targetLang ?? settings.targetLang,
+  };
+  const raw = await complete(settings, key, translationPrompt(batch, terms, effectiveLang), signal);
   try {
     return parseTranslation(raw, batch.items);
   } catch (err) {
@@ -121,6 +132,7 @@ async function translateGroup(
       settings,
       key,
       signal,
+      effectiveLang,
     );
     const right = await translateGroup(
       { items: batch.items.slice(mid), context: batch.items.slice(Math.max(0, mid - 3), mid) },
@@ -128,6 +140,7 @@ async function translateGroup(
       settings,
       key,
       signal,
+      effectiveLang,
     );
     for (const [k, v] of right) left.set(k, v);
     return left;
@@ -143,6 +156,7 @@ export async function translate(
   signal: AbortSignal,
   writing: (ids: number[]) => void,
   save: (progress: number, remaining: number[]) => Promise<void>,
+  lang?: TranslationLangConfig,
 ) {
   const groups = batches(cues, settings.batchSize, ids);
   if (!groups.length) throw new Error("没有需要翻译的字幕");
@@ -150,7 +164,7 @@ export async function translate(
     signal.throwIfAborted();
     if (batch.items.some((c) => !c.en.trim())) throw new Error("所选字幕缺少原文");
     writing(batch.items.map((c) => c.id));
-    const translations = await translateGroup(batch, terms, settings, key, signal);
+    const translations = await translateGroup(batch, terms, settings, key, signal, lang);
     signal.throwIfAborted();
     for (const cue of batch.items) {
       cue.zh = translations.get(cue.id)!;

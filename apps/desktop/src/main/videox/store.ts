@@ -1,7 +1,15 @@
 import { randomUUID } from "node:crypto";
 import { copyFile, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { StylePreset, SubtitleCue, VideoXSnapshot } from "@snap/core";
+import {
+  DEFAULT_SOURCE_LANG,
+  DEFAULT_TARGET_LANG,
+  isTranslationSourceLang,
+  isTranslationTargetLang,
+  type StylePreset,
+  type SubtitleCue,
+  type VideoXSnapshot,
+} from "@snap/core";
 import type { safeStorage } from "electron";
 
 type State = Pick<VideoXSnapshot, "tasks" | "terms" | "settings"> & {
@@ -82,9 +90,17 @@ export class Store {
           hasApiKey: false,
           keyPreview: "",
           batchSize: 25,
+          sourceLang: DEFAULT_SOURCE_LANG,
+          targetLang: DEFAULT_TARGET_LANG,
         },
       },
     );
+    if (!isTranslationSourceLang(this.data.settings.sourceLang)) {
+      this.data.settings.sourceLang = DEFAULT_SOURCE_LANG;
+    }
+    if (!isTranslationTargetLang(this.data.settings.targetLang)) {
+      this.data.settings.targetLang = DEFAULT_TARGET_LANG;
+    }
     const missing = this.data.tasks.filter((t) => t.revision > 0 && t.translated === undefined);
     if (missing.length) {
       const counts = new Map<string, number>();

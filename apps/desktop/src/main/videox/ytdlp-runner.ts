@@ -2,10 +2,15 @@ import { mkdir, mkdtemp, readFile, readdir, realpath, rm } from "node:fs/promise
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import {
+  DEFAULT_TARGET_LANG,
+  isTranslationSourceLang,
+  isTranslationTargetLang,
   parseSubtitles,
   type BinaryCapabilities,
   type DownloadOptions,
   type ProbeResult,
+  type TranslationSourceLang,
+  type TranslationTargetLang,
   type VideoFormatOption,
   type VideoTask,
 } from "@snap/core";
@@ -13,7 +18,7 @@ import { binary } from "./binary-resolver";
 import { run } from "./process";
 
 export function options(o: DownloadOptions): DownloadOptions {
-  const { quality, format, cookies, browser, autoTranslate, asr } = o;
+  const { quality, format, cookies, browser, autoTranslate, asr, sourceLang, targetLang } = o;
   const proxy = typeof o.proxy === "string" ? o.proxy.trim() : "";
   if (
     !["best", "2160", "1440", "1080", "720", "480", "360"].includes(quality) ||
@@ -21,7 +26,9 @@ export function options(o: DownloadOptions): DownloadOptions {
     !["chrome", "safari", "firefox", "arc"].includes(browser) ||
     !["off", "whisper", "mlx_whisper"].includes(asr) ||
     typeof cookies !== "boolean" ||
-    typeof autoTranslate !== "boolean"
+    typeof autoTranslate !== "boolean" ||
+    (sourceLang !== undefined && !isTranslationSourceLang(sourceLang)) ||
+    (targetLang !== undefined && !isTranslationTargetLang(targetLang))
   )
     throw new Error("下载参数无效");
   if (proxy) {
@@ -35,7 +42,17 @@ export function options(o: DownloadOptions): DownloadOptions {
       throw new Error("代理仅支持 http / https / socks5 协议");
     }
   }
-  return { quality, format, cookies, browser, autoTranslate, asr, ...(proxy ? { proxy } : {}) };
+  return {
+    quality,
+    format,
+    cookies,
+    browser,
+    autoTranslate,
+    asr,
+    ...(proxy ? { proxy } : {}),
+    ...(sourceLang !== undefined ? { sourceLang } : {}),
+    ...(targetLang !== undefined ? { targetLang } : {}),
+  };
 }
 
 function siteArgs(url: string): string[] {
@@ -56,25 +73,51 @@ const SUB_PREFS = [
   "zh-Hant",
   "zh-TW",
   "zh",
+  "ko-orig",
+  "ko",
+  "fr-orig",
+  "fr",
+  "de-orig",
+  "de",
+  "es-orig",
+  "es",
+  "ru-orig",
+  "ru",
+  "pt-orig",
+  "pt",
+  "ar-orig",
+  "ar",
 ] as const;
 
-function pickLang(map?: Record<string, unknown>) {
+function sourceLangPrefs(sourceLang?: TranslationSourceLang): string[] {
+  if (!sourceLang || sourceLang === "auto") return [...SUB_PREFS];
+  if (sourceLang === "zh-CN") return ["zh-Hans", "zh-CN", "zh", "zh-Hant", "zh-TW", ...SUB_PREFS];
+  if (sourceLang === "zh-TW") return ["zh-Hant", "zh-TW", "zh", "zh-Hans", "zh-CN", ...SUB_PREFS];
+  return [`${sourceLang}-orig`, sourceLang, ...SUB_PREFS];
+}
+
+function pickLang(map?: Record<string, unknown>, sourceLang?: TranslationSourceLang) {
   if (!map || typeof map !== "object") return undefined;
   const keys = Object.keys(map).filter((k) => !/danmaku/i.test(k));
-  for (const pref of SUB_PREFS) {
+  for (const pref of sourceLangPrefs(sourceLang)) {
     const hit = keys.find((k) => k.toLowerCase() === pref.toLowerCase());
     if (hit) return hit;
   }
-  return keys.find((k) => /^(en|ja|zh)(-[A-Z]{2}|-orig|-Hans|-Hant)?$/i.test(k));
+  return keys.find((k) =>
+    /^(en|ja|zh|ko|fr|de|es|ru|pt|ar)(-[A-Z]{2}|-orig|-Hans|-Hant)?$/i.test(k),
+  );
 }
 
-export function pickSubTrack(info: {
-  subtitles?: Record<string, unknown>;
-  automatic_captions?: Record<string, unknown>;
-}): { flag: "--write-subs" | "--write-auto-subs"; lang: string } | undefined {
-  const native = pickLang(info.subtitles);
+export function pickSubTrack(
+  info: {
+    subtitles?: Record<string, unknown>;
+    automatic_captions?: Record<string, unknown>;
+  },
+  sourceLang?: TranslationSourceLang,
+): { flag: "--write-subs" | "--write-auto-subs"; lang: string } | undefined {
+  const native = pickLang(info.subtitles, sourceLang);
   if (native) return { flag: "--write-subs", lang: native };
-  const auto = pickLang(info.automatic_captions);
+  const auto = pickLang(info.automatic_captions, sourceLang);
   if (auto) return { flag: "--write-auto-subs", lang: auto };
   return undefined;
 }
@@ -135,6 +178,94 @@ function buildFormatOptions(rawFormats: unknown): VideoFormatOption[] {
   return out;
 }
 
+function validHttpUrl(v: unknown): string | undefined {
+  if (typeof v !== "string") return undefined;
+  const trimmed = v.trim();
+  return /^https?:\/\//i.test(trimmed) ? trimmed : undefined;
+}
+
+export function pickThumbnail(info: {
+  thumbnail?: unknown;
+  thumbnails?: unknown;
+}): string | undefined {
+  const direct = validHttpUrl(info.thumbnail);
+  if (direct) return direct;
+  if (!Array.isArray(info.thumbnails)) return undefined;
+  for (let i = info.thumbnails.length - 1; i >= 0; i--) {
+    const entry = info.thumbnails[i] as { url?: unknown } | undefined;
+    const url = validHttpUrl(entry?.url);
+    if (url) return url;
+  }
+  return undefined;
+}
+
+const MAX_THUMBNAIL_BYTES = 5 * 1024 * 1024;
+
+function detectImageMime(contentType: string | null, bytes: Buffer): string | undefined {
+  const normalized = contentType?.split(";")[0]?.trim().toLowerCase();
+  if (normalized?.startsWith("image/") && normalized !== "image/svg+xml") return normalized;
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff)
+    return "image/jpeg";
+  if (
+    bytes.length >= 8 &&
+    bytes[0] === 0x89 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x4e &&
+    bytes[3] === 0x47
+  )
+    return "image/png";
+  if (
+    bytes.length >= 12 &&
+    bytes.subarray(0, 4).toString("ascii") === "RIFF" &&
+    bytes.subarray(8, 12).toString("ascii") === "WEBP"
+  )
+    return "image/webp";
+  if (bytes.length >= 6 && /^GIF8[79]a$/.test(bytes.subarray(0, 6).toString("ascii")))
+    return "image/gif";
+  return undefined;
+}
+
+export function extForImageMime(mime: string): string {
+  switch (mime) {
+    case "image/png":
+      return ".png";
+    case "image/webp":
+      return ".webp";
+    case "image/gif":
+      return ".gif";
+    default:
+      return ".jpg";
+  }
+}
+
+export async function fetchThumbnail(
+  url: string,
+  signal?: AbortSignal,
+  fetcher: (input: string, init?: RequestInit) => Promise<Response> = (input, init) =>
+    fetch(input, init),
+): Promise<{ bytes: Buffer; mime: string } | undefined> {
+  if (!/^https?:\/\//i.test(url)) return undefined;
+  const timeout = AbortSignal.timeout(5_000);
+  const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
+  try {
+    const res = await fetcher(url, {
+      signal: combined,
+      referrerPolicy: "no-referrer",
+      headers: { Accept: "image/avif,image/webp,image/png,image/jpeg,image/*;q=0.8" },
+    });
+    if (!res.ok) return undefined;
+    const len = Number(res.headers.get("content-length"));
+    if (Number.isFinite(len) && len > MAX_THUMBNAIL_BYTES) return undefined;
+    const bytes = Buffer.from(await res.arrayBuffer());
+    if (!bytes.length || bytes.length > MAX_THUMBNAIL_BYTES) return undefined;
+    const mime = detectImageMime(res.headers.get("content-type"), bytes);
+    if (!mime) return undefined;
+    return { bytes, mime };
+  } catch {
+    return undefined;
+  }
+}
+
 export async function probeUrl(
   url: string,
   rawOptions: DownloadOptions,
@@ -166,7 +297,7 @@ export async function probeUrl(
     title: info.title,
     channel: typeof info.uploader === "string" ? info.uploader : info.channel,
     duration: typeof info.duration === "number" ? info.duration : undefined,
-    thumbnail: typeof info.thumbnail === "string" ? info.thumbnail : undefined,
+    thumbnail: pickThumbnail(info),
     subLang: sub?.lang,
     subNative: sub ? sub.flag === "--write-subs" : undefined,
     formats: formats.length ? formats : [{ quality: "best", label: "最佳画质", height: 0 }],
@@ -184,6 +315,7 @@ export async function download(
   caps: BinaryCapabilities,
   signal: AbortSignal,
   update: (patch: Partial<VideoTask>) => void,
+  onThumbnail?: (url: string) => void,
 ) {
   const yt = binary(caps, "yt-dlp"),
     ffmpeg = binary(caps, "ffmpeg");
@@ -206,9 +338,11 @@ export async function download(
   );
   if (typeof info.title !== "string" || !info.title) throw new Error("yt-dlp 未返回视频标题");
   update({ title: info.title });
+  const thumb = pickThumbnail(info);
+  if (thumb) onThumbnail?.(thumb);
   await mkdir(task.dir, { recursive: true });
   if ((await realpath(task.dir)) !== task.dir) throw new Error("下载目录已被重定向");
-  const subTrack = pickSubTrack(info);
+  const subTrack = pickSubTrack(info, task.options.sourceLang);
   const subArgs = subTrack
     ? [subTrack.flag, "--sub-langs", subTrack.lang, "--sub-format", "vtt/srt"]
     : [];
@@ -269,18 +403,28 @@ export async function subtitles(
   file: string,
   caps: BinaryCapabilities,
   signal: AbortSignal,
+  targetLang: TranslationTargetLang = DEFAULT_TARGET_LANG,
 ) {
   const names = task.url ? await readdir(task.dir) : [];
   const native = names
-    .filter((n) => /^source\.(en|ja|zh)[\w.-]*\.(vtt|srt)$/i.test(n))
+    .filter((n) => /^source\.(en|ja|zh|ko|fr|de|es|ru|pt|ar)[\w.-]*\.(vtt|srt)$/i.test(n))
     .toSorted((a, b) => a.length - b.length);
-  for (const lang of ["en", "ja", "zh"]) {
-    const name = native.find((n) => n.startsWith("source." + lang));
+  const langOrder = ["en", "ja", "zh", "ko", "fr", "de", "es", "ru", "pt", "ar"];
+  if (task.options.sourceLang && task.options.sourceLang !== "auto") {
+    const base = task.options.sourceLang.split("-")[0]!;
+    const idx = langOrder.indexOf(base);
+    if (idx > 0) {
+      langOrder.splice(idx, 1);
+      langOrder.unshift(base);
+    }
+  }
+  for (const lang of langOrder) {
+    const name = native.find((n) => n.toLowerCase().startsWith("source." + lang));
     if (name) {
       const path = await realpath(join(task.dir, name));
       if (dirname(path) !== (await realpath(task.dir))) throw new Error("字幕路径无效");
       const cues = await readSubs(path);
-      if (lang === "zh")
+      if (lang === "zh" && targetLang === "zh-CN")
         for (const c of cues) {
           c.zh = c.en;
           c.en = "";

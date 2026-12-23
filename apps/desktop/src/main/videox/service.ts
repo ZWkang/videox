@@ -1,19 +1,22 @@
 import { randomUUID } from "node:crypto";
-import { access, realpath } from "node:fs/promises";
+import { access, mkdir, realpath, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import {
   BUILTIN_STYLE_PRESETS,
+  isTranslationSourceLang,
+  isTranslationTargetLang,
   resegmentCues,
   shiftCues,
   type BinaryCapabilities,
   type DownloadOptions,
   type SubtitleCue,
+  type TranslationLangConfig,
   type VideoTask,
   type VideoXSnapshot,
 } from "@snap/core";
 import { homedir } from "node:os";
 import { run } from "./process";
-import { app, dialog, safeStorage, shell } from "electron";
+import { app, dialog, net, safeStorage, shell } from "electron";
 import type { VideoXCommand } from "../../shared/videox-ipc";
 import { probeBinaries } from "./binary-resolver";
 import { exportVideo, extractPoster, probeVideo, waveform } from "./ffmpeg-muxer";
@@ -24,8 +27,20 @@ import {
   testConnection,
   translate,
 } from "./llm-translator";
-import { Store, validId } from "./store";
-import { download, options, probeUrl, readSubs, subtitles } from "./ytdlp-runner";
+import { atomic, Store, validId } from "./store";
+import {
+  download,
+  extForImageMime,
+  fetchThumbnail,
+  options,
+  probeUrl,
+  readSubs,
+  subtitles,
+} from "./ytdlp-runner";
+
+const POSTER_EXTS = [".jpg", ".webp", ".png", ".gif"] as const;
+const MAX_PROBE_CACHE = 20;
+const netFetch = (input: string, init?: RequestInit) => net.fetch(input, init);
 
 function extractHttpUrl(raw: string): string {
   const trimmed = raw.trim();
@@ -53,6 +68,10 @@ export class VideoXService {
   private locks = new Set<string>();
   private waves = new Map<string, Promise<number[]>>();
   private posters = new Map<string, Promise<string>>();
+  private probeCache = new Map<
+    string,
+    { title: string; thumb?: { bytes: Buffer; mime: string } }
+  >();
   private outputs = new Set<string>();
   constructor(
     private emit: (snapshot: VideoXSnapshot) => void,
@@ -128,16 +147,48 @@ export class VideoXService {
       throw new Error("视频路径无效或文件已移动");
     return task.file;
   }
+  private postersDir() {
+    return join(app.getPath("userData"), "videox", "posters");
+  }
+  private async findCachedPoster(id: string) {
+    const dir = this.postersDir();
+    for (const ext of POSTER_EXTS) {
+      const candidate = join(dir, id + ext);
+      try {
+        await access(candidate);
+        return candidate;
+      } catch {
+        // try next extension
+      }
+    }
+    return null;
+  }
+  private async writePosterBytes(id: string, thumb: { bytes: Buffer; mime: string }) {
+    const dir = this.postersDir();
+    await mkdir(dir, { recursive: true });
+    const dest = join(dir, id + extForImageMime(thumb.mime));
+    await atomic(dest, (temp) => writeFile(temp, thumb.bytes));
+    return dest;
+  }
+  private async cacheRemotePoster(id: string, url: string, signal: AbortSignal) {
+    if (await this.findCachedPoster(id)) {
+      if (!this.store.state.tasks.find((t) => t.id === id)?.hasPoster) {
+        await this.patch(id, { hasPoster: true }).catch(() => {});
+      }
+      return;
+    }
+    const thumb = await fetchThumbnail(url, signal, netFetch);
+    if (!thumb || signal.aborted) return;
+    if (!this.store.state.tasks.some((t) => t.id === id)) return;
+    await this.writePosterBytes(id, thumb);
+    await this.patch(id, { hasPoster: true }).catch(() => {});
+  }
   async poster(id: string) {
     const task = this.task(id);
+    const cached = await this.findCachedPoster(id);
+    if (cached) return cached;
     if (!task.meta) throw new Error("尚未读取视频信息");
-    const dest = join(app.getPath("userData"), "videox", "posters", id + ".jpg");
-    try {
-      await access(dest);
-      return dest;
-    } catch {
-      // generate on demand
-    }
+    const dest = join(this.postersDir(), id + ".jpg");
     let result = this.posters.get(id);
     if (!result) {
       result = this.media(id)
@@ -164,10 +215,22 @@ export class VideoXService {
   cues(id: string) {
     return this.task(id).revision ? this.store.cues(id) : Promise.resolve([]);
   }
-  probe(url: string, opts: DownloadOptions) {
+  async probe(url: string, opts: DownloadOptions) {
     const trimmed = extractHttpUrl(url);
     if (!/^https?:\/\//i.test(trimmed)) throw new Error("请输入 http 或 https 视频链接");
-    return probeUrl(trimmed, opts, this.caps, this.shutdown.signal);
+    const res = await probeUrl(trimmed, opts, this.caps, this.shutdown.signal);
+    const thumb = res.thumbnail
+      ? await fetchThumbnail(res.thumbnail, this.shutdown.signal, netFetch)
+      : undefined;
+    if (this.probeCache.size >= MAX_PROBE_CACHE) {
+      const oldest = this.probeCache.keys().next().value;
+      if (oldest) this.probeCache.delete(oldest);
+    }
+    this.probeCache.set(trimmed, { title: res.title, thumb });
+    return {
+      ...res,
+      thumbnail: thumb ? `data:${thumb.mime};base64,${thumb.bytes.toString("base64")}` : undefined,
+    };
   }
   ollamaModels(baseUrl: string) {
     return listOllamaModels(baseUrl || this.store.state.settings.baseUrl, this.shutdown.signal);
@@ -176,14 +239,24 @@ export class VideoXService {
     await this.store.saveCues(id, cues);
     this.changed();
   }
-  private async translate(id: string, cues: SubtitleCue[], signal: AbortSignal, ids?: number[]) {
+  private async translate(
+    id: string,
+    cues: SubtitleCue[],
+    signal: AbortSignal,
+    ids?: number[],
+    lang?: TranslationLangConfig,
+  ) {
     const state = this.store.state;
     const { terms, settings } = state;
+    const sourceLang = lang?.sourceLang ?? settings.sourceLang;
+    const targetLang = lang?.targetLang ?? settings.targetLang;
     await this.patch(id, {
       state: "translating",
       progress: 0,
       error: undefined,
       translationIds: ids,
+      sourceLang,
+      targetLang,
     });
     await translate(
       cues,
@@ -201,12 +274,18 @@ export class VideoXService {
         await this.store.saveCues(id, cues, remaining);
         this.changed();
       },
+      { sourceLang, targetLang },
     );
   }
   private async pipeline(id: string, signal: AbortSignal) {
     const task = this.task(id);
+    const settings = this.store.state.settings;
+    const lang: TranslationLangConfig = {
+      sourceLang: task.options.sourceLang ?? settings.sourceLang,
+      targetLang: task.options.targetLang ?? settings.targetLang,
+    };
     if (task.meta && task.revision) {
-      await this.translate(id, await this.cues(id), signal, task.translationIds);
+      await this.translate(id, await this.cues(id), signal, task.translationIds, lang);
       return;
     }
     await this.patch(id, { state: "downloading", paused: false, error: undefined, progress: 0 });
@@ -218,20 +297,28 @@ export class VideoXService {
       await this.refresh();
     const file =
       task.file ??
-      (await download(task, this.caps, signal, (patch) => {
-        this.progress.set(id, { ...this.progress.get(id), ...patch });
-        this.changed();
-      }));
+      (await download(
+        task,
+        this.caps,
+        signal,
+        (patch) => {
+          this.progress.set(id, { ...this.progress.get(id), ...patch });
+          this.changed();
+        },
+        (thumbUrl) => {
+          void this.cacheRemotePoster(id, thumbUrl, signal);
+        },
+      ));
     const title = this.progress.get(id)?.title ?? task.title;
     this.progress.delete(id);
     await this.patch(id, { title, file, dir: dirname(file), state: "extracting_subs" });
     if (task.url && basename(dirname(file)) !== id) throw new Error("下载目录无效");
     const meta = await probeVideo(file, this.caps, signal);
-    const cues = await subtitles(task, file, this.caps, signal);
+    const cues = await subtitles(task, file, this.caps, signal, lang.targetLang);
     await this.patch(id, { meta });
     await this.save(id, cues);
     if (task.options.autoTranslate && cues.some((c) => c.en))
-      await this.translate(id, cues, signal);
+      await this.translate(id, cues, signal, undefined, lang);
   }
   private start(id: string, work: (signal: AbortSignal) => Promise<void>) {
     this.shutdown.signal.throwIfAborted();
@@ -272,26 +359,38 @@ export class VideoXService {
   }
   private async add(urls: string[], opts: DownloadOptions, local?: string) {
     const dir = this.store.state.settings.downloadDir;
+    const cachedThumbs: { id: string; thumb: { bytes: Buffer; mime: string } }[] = [];
     const tasks = urls.map((rawUrl): VideoTask => {
       const url = local ? rawUrl : extractHttpUrl(rawUrl);
       if (!local && !["https:", "http:"].includes(new URL(url).protocol))
         throw new Error("仅支持 HTTP 或 HTTPS 视频链接");
       const id = randomUUID();
+      const cached = !local ? this.probeCache.get(url.trim()) : undefined;
+      if (cached?.thumb) cachedThumbs.push({ id, thumb: cached.thumb });
       return {
         id,
         url,
-        title: local ? basename(local) : url,
+        title: local ? basename(local) : (cached?.title ?? url),
         file: local,
         dir: local ? dirname(local) : join(dir, id),
         options: options(opts),
         state: "queued",
         progress: 0,
+        hasPoster: cached?.thumb ? true : undefined,
         count: 0,
         reviewed: 0,
         revision: 0,
       };
     });
     if (!tasks.length) throw new Error("请输入视频链接");
+    for (const entry of cachedThumbs) {
+      try {
+        await this.writePosterBytes(entry.id, entry.thumb);
+      } catch {
+        const target = tasks.find((t) => t.id === entry.id);
+        if (target) target.hasPoster = undefined;
+      }
+    }
     await this.store.update((d) => {
       d.tasks.unshift(...tasks);
     });
@@ -415,6 +514,8 @@ export class VideoXService {
             s = { ...prev, ...c.settings };
           if (!Number.isSafeInteger(s.batchSize) || s.batchSize < 1)
             throw new Error("批量句数须为正整数");
+          if (!isTranslationSourceLang(s.sourceLang) || !isTranslationTargetLang(s.targetLang))
+            throw new Error("翻译语言配置无效");
           const baseUrl = endpoint(s.baseUrl);
           d.settings = {
             ...prev,
@@ -425,6 +526,8 @@ export class VideoXService {
             appearance: s.appearance,
             batchSize: s.batchSize,
             exportFormat: s.exportFormat,
+            sourceLang: s.sourceLang,
+            targetLang: s.targetLang,
           };
           if (c.key !== undefined || baseUrl !== prev.baseUrl || s.provider !== prev.provider)
             store.setKey(d, c.key?.trim() ?? "");
@@ -480,12 +583,28 @@ export class VideoXService {
               });
               return;
             }
-            case "translate":
-              if (!task.count || c.ids?.length === 0) throw new Error("没有需要翻译的字幕");
-              this.start(id, async (signal) =>
-                this.translate(id, await this.cues(id), signal, c.ids),
-              );
+            case "translate": {
+              if (
+                (c.sourceLang !== undefined && !isTranslationSourceLang(c.sourceLang)) ||
+                (c.targetLang !== undefined && !isTranslationTargetLang(c.targetLang))
+              )
+                throw new Error("翻译语言配置无效");
+              if (
+                !task.count ||
+                (!c.ids && !c.force && task.count === task.reviewed) ||
+                c.ids?.length === 0
+              )
+                throw new Error("没有需要翻译的字幕");
+              this.start(id, async (signal) => {
+                const cues = await this.cues(id);
+                const ids = c.ids ?? (c.force ? cues.map((row) => row.id) : undefined);
+                await this.translate(id, cues, signal, ids, {
+                  sourceLang: c.sourceLang,
+                  targetLang: c.targetLang,
+                });
+              });
               return;
+            }
             case "generateSubs": {
               const file = await this.media(id);
               const preferredAsr =
@@ -519,6 +638,9 @@ export class VideoXService {
             }
             case "delete":
               await store.remove(id);
+              await Promise.allSettled(
+                POSTER_EXTS.map((ext) => rm(join(this.postersDir(), id + ext), { force: true })),
+              );
               break;
             case "edit": {
               if (c.revision !== task.revision) throw new Error("字幕已更新，请重新编辑");
