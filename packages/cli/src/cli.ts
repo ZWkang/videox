@@ -423,7 +423,12 @@ export function sendControlRequest(
 
     client.once("connect", () => {
       const payload = `${JSON.stringify({ id: randomUUID(), command })}\n`;
-      client.end(payload);
+      // Windows Named Pipes do not support TCP/AF_UNIX half-close; keep pipe open until response line arrives
+      if (/^\\\\[.?]\\pipe\\/i.test(socketPath)) {
+        client.write(payload);
+      } else {
+        client.end(payload);
+      }
     });
 
     client.on("data", (chunk: Buffer | string) => {

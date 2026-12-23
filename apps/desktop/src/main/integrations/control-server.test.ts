@@ -27,23 +27,49 @@ async function makeTempSocketPath(): Promise<string> {
 }
 
 function sendRaw(socketPath: string, payload: string): Promise<string[]> {
+  const expectedLines = Math.max(
+    1,
+    payload
+      .split("\n")
+      .map((line) => line.trim())
+      .filter(Boolean).length,
+  );
   return new Promise((resolve, reject) => {
     const client = createConnection({ path: socketPath });
     let data = "";
-    client.on("connect", () => {
-      client.end(payload);
-    });
-    client.on("data", (chunk) => {
-      data += chunk.toString("utf8");
-    });
-    client.on("error", reject);
-    client.on("end", () => {
+    let settled = false;
+    const finish = (): void => {
+      if (settled) return;
+      settled = true;
       const lines = data
         .split("\n")
         .map((line) => line.trim())
         .filter(Boolean);
+      client.destroy();
       resolve(lines);
+    };
+    client.on("connect", () => {
+      client.write(payload);
     });
+    client.on("data", (chunk) => {
+      data += chunk.toString("utf8");
+      if (data.endsWith("\n")) {
+        const count = data
+          .split("\n")
+          .map((line) => line.trim())
+          .filter(Boolean).length;
+        if (count >= expectedLines) {
+          finish();
+        }
+      }
+    });
+    client.on("error", (err) => {
+      if (settled || (err as NodeJS.ErrnoException).code === "ECONNRESET") return;
+      settled = true;
+      reject(err);
+    });
+    client.on("end", finish);
+    client.on("close", finish);
   });
 }
 
