@@ -1,5 +1,7 @@
 import {
+  createTranslator,
   defaultStyle,
+  resolveUiLocale,
   type SubtitleCue as Cue,
   type SubtitleStyle,
   type VideoXSnapshot,
@@ -300,7 +302,20 @@ export function VideoXPlayerApp() {
   const totalDuration = duration || task?.meta?.duration || 0;
   const progressPct = totalDuration > 0 ? Math.min(100, (position / totalDuration) * 100) : 0;
   const subtitleHidden = displayOverride === "隐藏";
-  const activeDisplayLabel: LocalDisplay = displayOverride ?? effectiveStyle.display;
+  const uiLocale = resolveUiLocale(
+    snapshot?.settings.locale,
+    typeof navigator !== "undefined" ? (navigator.languages?.[0] ?? navigator.language) : undefined,
+  );
+  const t = useMemo(() => createTranslator(uiLocale), [uiLocale]);
+  const activeDisplay: LocalDisplay = displayOverride ?? effectiveStyle.display;
+  const activeDisplayLabel =
+    activeDisplay === "双语"
+      ? t("theater.style.display.bilingual")
+      : activeDisplay === "仅中文"
+        ? t("theater.style.display.zhOnly")
+        : activeDisplay === "仅原文"
+          ? t("theater.style.display.enOnly")
+          : t("theater.style.display.hidden");
 
   return (
     <TooltipProvider>
@@ -362,7 +377,7 @@ export function VideoXPlayerApp() {
           />
         ) : (
           <div className="flex size-full items-center justify-center text-[13px] text-white/50">
-            等待加载视频…
+            {t("player.waitingVideo")}
           </div>
         )}
 
@@ -387,14 +402,14 @@ export function VideoXPlayerApp() {
           )}
         >
           <p className="min-w-0 flex-1 truncate text-[12px] font-medium text-white/90 drop-shadow-xs">
-            {task?.title ?? "VideoX 播放器"}
+            {task?.title ?? t("player.defaultTitle")}
           </p>
 
           <div style={NO_DRAG_STYLE} className="flex shrink-0 items-center gap-1">
             {!compact ? (
               <button
                 type="button"
-                title="返回主窗口"
+                title={t("player.backToMain")}
                 onClick={() => {
                   reportPlayback({ playing: false });
                   videoRef.current?.pause();
@@ -403,13 +418,13 @@ export function VideoXPlayerApp() {
                 className="flex h-6 items-center gap-1 rounded-md bg-white/10 px-2 text-[11px] text-white/85 backdrop-blur-xs transition-colors hover:bg-white/20"
               >
                 <LayoutGridIcon className="size-3" />
-                {!isPip ? <span>主窗口</span> : null}
+                {!isPip ? <span>{t("player.mainWindow")}</span> : null}
               </button>
             ) : null}
 
             <button
               type="button"
-              title={isAlwaysOnTop ? "取消窗口置顶 (T)" : "窗口置顶 (T)"}
+              title={isAlwaysOnTop ? t("player.unpin") : t("player.pin")}
               onClick={() => void window.videox.player.update({ alwaysOnTop: !isAlwaysOnTop })}
               className={cn(
                 "flex size-6 items-center justify-center rounded-md backdrop-blur-xs transition-colors",
@@ -423,7 +438,7 @@ export function VideoXPlayerApp() {
 
             <button
               type="button"
-              title={isPip ? "展开为独立播放窗口 (P)" : "切换画中画小窗 (P)"}
+              title={isPip ? t("player.expandWindow") : t("player.switchToPip")}
               onClick={() => void window.videox.player.update({ mode: isPip ? "standard" : "pip" })}
               className={cn(
                 "flex size-6 items-center justify-center rounded-md backdrop-blur-xs transition-colors",
@@ -438,7 +453,7 @@ export function VideoXPlayerApp() {
             {!isPip ? (
               <button
                 type="button"
-                title={isFullscreen ? "退出全屏 (F)" : "全屏播放 (F)"}
+                title={isFullscreen ? t("player.exitFullscreen") : t("player.enterFullscreen")}
                 onClick={() => void window.videox.player.update({ fullscreen: !isFullscreen })}
                 className="flex size-6 items-center justify-center rounded-md bg-white/10 text-white/85 backdrop-blur-xs transition-colors hover:bg-white/20"
               >
@@ -451,7 +466,7 @@ export function VideoXPlayerApp() {
             ) : (
               <button
                 type="button"
-                title="关闭画中画"
+                title={t("player.closePip")}
                 onClick={() => {
                   reportPlayback({ playing: false });
                   void window.videox.player.close();
@@ -475,7 +490,7 @@ export function VideoXPlayerApp() {
           {/* Progress Bar */}
           <div
             role="slider"
-            aria-label="播放进度"
+            aria-label={t("theater.progressAria")}
             aria-valuemin={0}
             aria-valuemax={Math.round(totalDuration)}
             aria-valuenow={Math.round(position)}
@@ -500,7 +515,7 @@ export function VideoXPlayerApp() {
             {!compact ? (
               <button
                 type="button"
-                title="上一句 (↑)"
+                title={t("player.prevCue")}
                 onClick={() => stepCue(false)}
                 className="flex size-7 items-center justify-center rounded-md text-white/80 transition-colors hover:bg-white/15 hover:text-white"
               >
@@ -510,7 +525,7 @@ export function VideoXPlayerApp() {
 
             <button
               type="button"
-              title={playing ? "暂停 (空格)" : "播放 (空格)"}
+              title={playing ? t("theater.pauseShortcut") : t("theater.playShortcut")}
               onClick={togglePlay}
               className="flex size-7 items-center justify-center rounded-md bg-white/15 text-white transition-colors hover:bg-white/25"
             >
@@ -520,7 +535,7 @@ export function VideoXPlayerApp() {
             {!compact ? (
               <button
                 type="button"
-                title="下一句 (↓)"
+                title={t("player.nextCue")}
                 onClick={() => stepCue(true)}
                 className="flex size-7 items-center justify-center rounded-md text-white/80 transition-colors hover:bg-white/15 hover:text-white"
               >
@@ -538,7 +553,7 @@ export function VideoXPlayerApp() {
                 <>
                   <button
                     type="button"
-                    title="切换字幕显示（双语 / 仅中文 / 仅原文 / 隐藏）"
+                    title={t("player.cycleDisplayTooltip")}
                     onClick={cycleDisplay}
                     className={cn(
                       "flex h-6 items-center gap-1 rounded-md px-2 text-[11px] transition-colors",
@@ -555,7 +570,7 @@ export function VideoXPlayerApp() {
                     <div className="flex h-6 items-center overflow-hidden rounded-md bg-white/12 text-[10.5px] text-white/85">
                       <button
                         type="button"
-                        title="缩小字幕字号"
+                        title={t("theater.decreaseFont")}
                         onClick={() => adjustSubtitleSize(-2)}
                         className="h-full px-1.5 transition-colors hover:bg-white/15 hover:text-white"
                       >
@@ -566,7 +581,7 @@ export function VideoXPlayerApp() {
                       </span>
                       <button
                         type="button"
-                        title="放大字幕字号"
+                        title={t("theater.increaseFont")}
                         onClick={() => adjustSubtitleSize(2)}
                         className="h-full px-1.5 transition-colors hover:bg-white/15 hover:text-white"
                       >
@@ -577,7 +592,7 @@ export function VideoXPlayerApp() {
 
                   <button
                     type="button"
-                    title="切换播放倍速"
+                    title={t("player.cycleSpeedTooltip")}
                     onClick={cycleSpeed}
                     className="h-6 rounded-md bg-white/12 px-2 font-mono text-[11px] text-white/85 tabular-nums transition-colors hover:bg-white/22"
                   >
@@ -586,7 +601,7 @@ export function VideoXPlayerApp() {
 
                   <button
                     type="button"
-                    title={muted ? "取消静音" : "静音"}
+                    title={muted ? t("theater.unmute") : t("theater.mute")}
                     onClick={() => {
                       const nextMuted = !muted;
                       setMuted(nextMuted);
@@ -606,7 +621,7 @@ export function VideoXPlayerApp() {
                   {!isPip ? (
                     <input
                       type="range"
-                      aria-label="音量"
+                      aria-label={t("player.volumeAria")}
                       min={0}
                       max={100}
                       value={muted ? 0 : volume}
@@ -623,7 +638,7 @@ export function VideoXPlayerApp() {
               ) : (
                 <button
                   type="button"
-                  title="切换播放倍速"
+                  title={t("player.cycleSpeedTooltip")}
                   onClick={cycleSpeed}
                   className="h-6 rounded-md bg-white/12 px-1.5 font-mono text-[10.5px] text-white/85 tabular-nums hover:bg-white/22"
                 >

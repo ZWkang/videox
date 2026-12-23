@@ -11,21 +11,28 @@ import {
   SearchIcon,
   Trash2Icon,
 } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
-import type { ExportFormat, VideoTask, VideoXSettings, VideoXSnapshot } from "@snap/core";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  getUiLocaleOptions,
+  type ExportFormat,
+  type VideoTask,
+  type VideoXSettings,
+  type VideoXSnapshot,
+} from "@snap/core";
 import { Btn, Field, Group, IconBtn, Radio, Seg, Toolbar } from "@snap/design/pages/videox/app/kit";
 import { cn } from "../../../../../../packages/design/src/lib/utils";
 import {
   durationShort,
-  EXPORT_META,
+  getExportMeta,
+  getSourceLangOptions,
   inputCls,
   LabeledSelect,
   poster,
   send,
-  SOURCE_LANG_OPTS,
   TARGET_LANG_OPTS,
 } from "./common";
 import { Options } from "./downloads";
+import { useI18n } from "./i18n";
 
 const PROVIDER_DEFAULTS: Record<VideoXSettings["provider"], { baseUrl: string; model: string }> = {
   DeepSeek: { baseUrl: "https://api.deepseek.com/v1", model: "deepseek-chat" },
@@ -35,21 +42,7 @@ const PROVIDER_DEFAULTS: Record<VideoXSettings["provider"], { baseUrl: string; m
   Custom: { baseUrl: "", model: "" },
 };
 
-const PROVIDER_OPTS = [
-  { value: "DeepSeek", label: "DeepSeek" },
-  { value: "OpenAI", label: "OpenAI" },
-  { value: "Anthropic", label: "Claude (Anthropic)" },
-  { value: "Ollama", label: "Ollama（本地）" },
-  { value: "Custom", label: "自定义 OpenAI 兼容" },
-] as const;
-
-const TOOL_LABELS: Record<string, string> = {
-  "yt-dlp": "yt-dlp 视频下载引擎",
-  ffmpeg: "FFmpeg 音视频封装",
-  ffprobe: "FFprobe 媒体探测",
-  mlx_whisper: "mlx-whisper 本地转写",
-  whisper: "Whisper 本地转写",
-};
+type LibraryFilter = "all" | "withSubs" | "noSubs";
 
 export function LibraryView({
   items,
@@ -60,15 +53,22 @@ export function LibraryView({
   onPlay: (id: string) => void;
   onSubtitles: (id: string) => void;
 }) {
+  const { t } = useI18n();
   const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState<"全部" | "有字幕" | "无字幕">("全部");
+  const [filter, setFilter] = useState<LibraryFilter>("all");
   const [grid, setGrid] = useState(true);
   const [confirmDelId, setConfirmDelId] = useState<string | null>(null);
 
+  const filterLabels: Record<LibraryFilter, string> = {
+    all: t("library.filter.all"),
+    withSubs: t("library.filter.withSubs"),
+    noSubs: t("library.filter.noSubs"),
+  };
+
   const shown = items.filter(
-    (t) =>
-      t.title.toLowerCase().includes(query.toLowerCase()) &&
-      (filter === "全部" || (filter === "有字幕") === t.count > 0),
+    (item) =>
+      item.title.toLowerCase().includes(query.toLowerCase()) &&
+      (filter === "all" || (filter === "withSubs") === item.count > 0),
   );
 
   return (
@@ -77,33 +77,39 @@ export function LibraryView({
         <label className="flex h-7 w-[210px] items-center gap-2 rounded-(--r) bg-(--field) px-2.5 ring-1 ring-(--hair) focus-within:ring-(--accent)">
           <SearchIcon className="size-3.5 shrink-0 text-(--fg)/40" />
           <input
-            placeholder="搜索视频标题"
+            placeholder={t("library.searchPlaceholder")}
             className="h-full flex-1 bg-transparent text-[12px] text-(--fg) outline-none placeholder:text-(--fg)/35"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
         </label>
-        <div className="ml-1 w-[190px]">
+        <div className="ml-1 w-[210px]">
           <Seg
             full
             value={filter}
-            options={["全部", "有字幕", "无字幕"] as const}
+            options={["all", "withSubs", "noSubs"] as const}
+            renderLabel={(v) => filterLabels[v]}
             onChange={setFilter}
           />
         </div>
         <span className="ml-auto text-[11.5px] text-(--fg)/45 tabular-nums">
-          {shown.length} 个视频
+          {t("library.count", { count: shown.length })}
         </span>
         <IconBtn
           icon={LayoutGridIcon}
-          label="网格视图"
+          label={t("library.view.grid")}
           active={grid}
           onClick={() => setGrid(true)}
         />
-        <IconBtn icon={ListIcon} label="列表视图" active={!grid} onClick={() => setGrid(false)} />
+        <IconBtn
+          icon={ListIcon}
+          label={t("library.view.list")}
+          active={!grid}
+          onClick={() => setGrid(false)}
+        />
         <Btn primary onClick={() => void send({ type: "importVideo" })}>
           <PlusIcon className="size-3.5" />
-          导入视频
+          {t("library.action.import")}
         </Btn>
       </Toolbar>
 
@@ -111,38 +117,36 @@ export function LibraryView({
         {shown.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center gap-3 text-center">
             <p className="text-[13.5px] font-medium text-(--fg)/75">
-              {items.length ? "没有匹配的视频" : "本地媒体库还是空的"}
+              {items.length ? t("library.empty.noMatchTitle") : t("library.empty.title")}
             </p>
             <p className="text-[12px] text-(--fg)/45">
-              {items.length
-                ? "试试换个关键词或切换筛选条件"
-                : "下载完成的视频会自动收纳到这里，也可以直接导入本地视频"}
+              {items.length ? t("library.empty.noMatchHint") : t("library.empty.hint")}
             </p>
             {!items.length ? (
               <Btn primary onClick={() => void send({ type: "importVideo" })}>
                 <PlusIcon className="size-3.5" />
-                导入本地视频
+                {t("library.action.importLocal")}
               </Btn>
             ) : null}
           </div>
         ) : grid ? (
           <div className="grid grid-cols-[repeat(auto-fill,minmax(230px,1fr))] gap-x-4 gap-y-5">
-            {shown.map((t) => {
-              const hasBilingual = t.count > 0 && (t.translated ?? 0) > 0;
-              const confirming = confirmDelId === t.id;
+            {shown.map((item) => {
+              const hasBilingual = item.count > 0 && (item.translated ?? 0) > 0;
+              const confirming = confirmDelId === item.id;
               return (
                 <article
-                  key={t.id}
+                  key={item.id}
                   className="group flex min-w-0 flex-col"
-                  onDoubleClick={() => onSubtitles(t.id)}
+                  onDoubleClick={() => onSubtitles(item.id)}
                 >
                   <button
                     type="button"
-                    onClick={() => onSubtitles(t.id)}
+                    onClick={() => onSubtitles(item.id)}
                     className="relative aspect-video w-full overflow-hidden rounded-xl bg-black text-left shadow-sm outline-none ring-1 ring-(--hair) transition-all duration-200 group-hover:-translate-y-0.5 group-hover:shadow-lg group-hover:ring-(--accent)/45"
                   >
                     <img
-                      src={poster(t.id)}
+                      src={poster(item.id)}
                       alt=""
                       loading="lazy"
                       className="size-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
@@ -153,42 +157,45 @@ export function LibraryView({
                       </span>
                     </span>
                     <span className="absolute right-2 bottom-2 rounded-md bg-black/70 px-1.5 py-0.5 font-mono text-[10.5px] text-white/95 tabular-nums backdrop-blur-xs">
-                      {durationShort(t.meta?.duration ?? 0)}
+                      {durationShort(item.meta?.duration ?? 0)}
                     </span>
                     <span
                       className={cn(
                         "absolute top-2 left-2 rounded-md px-2 py-0.5 text-[10.5px] font-medium tabular-nums ring-1 ring-white/10 backdrop-blur-md",
-                        t.state === "translating" || t.state === "extracting_subs"
+                        item.state === "translating" || item.state === "extracting_subs"
                           ? "bg-black/70 text-(--accent)"
                           : hasBilingual
                             ? "bg-black/65 text-(--ok)"
                             : "bg-black/65 text-white/90",
                       )}
                     >
-                      {t.state === "extracting_subs"
-                        ? "生成字幕中…"
-                        : t.state === "translating"
-                          ? `翻译中 ${t.translated ?? 0}/${t.count}`
-                          : t.count > 0
+                      {item.state === "extracting_subs"
+                        ? t("library.badge.extracting")
+                        : item.state === "translating"
+                          ? t("library.badge.translating", {
+                              translated: item.translated ?? 0,
+                              total: item.count,
+                            })
+                          : item.count > 0
                             ? hasBilingual
-                              ? "双语字幕"
-                              : "原文字幕"
-                            : "无字幕"}
+                              ? t("library.badge.bilingual")
+                              : t("library.badge.original")
+                            : t("library.badge.noSub")}
                     </span>
                   </button>
 
                   <div className="mt-2 flex items-start justify-between gap-2">
                     <button
                       type="button"
-                      onClick={() => onSubtitles(t.id)}
+                      onClick={() => onSubtitles(item.id)}
                       className="min-w-0 flex-1 text-left"
                     >
                       <p className="line-clamp-1 text-[13px] font-medium text-(--fg) group-hover:text-(--accent-text)">
-                        {t.title}
+                        {item.title}
                       </p>
                       <p className="mt-0.5 text-[11px] text-(--fg)/45 tabular-nums">
-                        {t.meta
-                          ? `${t.meta.width}×${t.meta.height} · ${(t.meta.size / 1048576).toFixed(1)} MB`
+                        {item.meta
+                          ? `${item.meta.width}×${item.meta.height} · ${(item.meta.size / 1048576).toFixed(1)} MB`
                           : ""}
                       </p>
                     </button>
@@ -205,36 +212,39 @@ export function LibraryView({
                             type="button"
                             onClick={() => {
                               setConfirmDelId(null);
-                              void send({ type: "delete", id: t.id }, "已从媒体库移除");
+                              void send(
+                                { type: "delete", id: item.id },
+                                t("library.toast.removed"),
+                              );
                             }}
                             className="vx-press flex h-7 items-center rounded-(--r) bg-[#D13A30] px-2.5 text-[12px] font-medium whitespace-nowrap text-white shadow-[0_1px_1.5px_rgba(209,58,48,0.2)] transition-colors hover:bg-[#BC3229] dark:bg-[#DC443A] dark:hover:bg-[#E65248]"
                           >
-                            移除
+                            {t("common.remove")}
                           </button>
                           <button
                             type="button"
                             onClick={() => setConfirmDelId(null)}
                             className="vx-press flex h-7 items-center rounded-(--r) bg-(--btn) px-2 text-[12px] font-medium whitespace-nowrap text-(--fg)/75 transition-colors hover:bg-(--btn-hover) hover:text-(--fg)"
                           >
-                            取消
+                            {t("common.cancel")}
                           </button>
                         </>
                       ) : (
                         <>
                           <IconBtn
                             icon={ExternalLinkIcon}
-                            label="弹出独立窗口播放"
-                            onClick={() => onPlay(t.id)}
+                            label={t("library.action.popOut")}
+                            onClick={() => onPlay(item.id)}
                           />
                           <IconBtn
                             icon={FolderOpenIcon}
-                            label="在访达中显示"
-                            onClick={() => void send({ type: "revealInFinder", id: t.id })}
+                            label={t("common.revealInFinder")}
+                            onClick={() => void send({ type: "revealInFinder", id: item.id })}
                           />
                           <IconBtn
                             icon={Trash2Icon}
-                            label="从媒体库移除"
-                            onClick={() => setConfirmDelId(t.id)}
+                            label={t("library.action.remove")}
+                            onClick={() => setConfirmDelId(item.id)}
                           />
                         </>
                       )}
@@ -250,56 +260,62 @@ export function LibraryView({
               className="flex aspect-video flex-col items-center justify-center gap-1.5 rounded-(--r-lg) text-(--fg)/40 ring-1 ring-(--hair) transition-colors hover:bg-(--well) hover:text-(--fg)/75"
             >
               <PlusIcon className="size-5" strokeWidth={1.6} />
-              <span className="text-[12px]">导入本地视频</span>
+              <span className="text-[12px]">{t("library.action.importLocal")}</span>
             </button>
           </div>
         ) : (
           <div className="flex flex-col gap-1">
-            {shown.map((t) => (
+            {shown.map((item) => (
               <div
-                key={t.id}
-                onDoubleClick={() => onSubtitles(t.id)}
+                key={item.id}
+                onDoubleClick={() => onSubtitles(item.id)}
                 className="group flex items-center gap-3 rounded-(--r) px-3 py-2 transition-colors hover:bg-(--well)"
               >
                 <img
-                  src={poster(t.id)}
+                  src={poster(item.id)}
                   alt=""
                   loading="lazy"
                   className="aspect-video w-20 shrink-0 rounded-(--r-sm) bg-black object-cover"
                 />
                 <button
                   type="button"
-                  onClick={() => onSubtitles(t.id)}
+                  onClick={() => onSubtitles(item.id)}
                   className="min-w-0 flex-1 text-left"
                 >
                   <p className="truncate text-[13px] font-medium text-(--fg) group-hover:text-(--accent-text)">
-                    {t.title}
+                    {item.title}
                   </p>
                   <p className="mt-0.5 text-[11.5px] text-(--fg)/45 tabular-nums">
-                    {durationShort(t.meta?.duration ?? 0)} ·{" "}
-                    {t.meta ? `${t.meta.width}×${t.meta.height}` : ""} ·{" "}
-                    {t.count > 0
-                      ? (t.translated ?? 0) > 0
-                        ? `双语字幕 (${t.count} 句)`
-                        : `原文字幕 (${t.count} 句)`
-                      : "无字幕"}
+                    {durationShort(item.meta?.duration ?? 0)} ·{" "}
+                    {item.meta ? `${item.meta.width}×${item.meta.height}` : ""} ·{" "}
+                    {item.count > 0
+                      ? (item.translated ?? 0) > 0
+                        ? t("library.list.bilingual", { count: item.count })
+                        : t("library.list.original", { count: item.count })
+                      : t("library.badge.noSub")}
                   </p>
                 </button>
-                <IconBtn icon={PlayIcon} label="内嵌播放与字幕" onClick={() => onSubtitles(t.id)} />
+                <IconBtn
+                  icon={PlayIcon}
+                  label={t("downloads.task.openTheater")}
+                  onClick={() => onSubtitles(item.id)}
+                />
                 <IconBtn
                   icon={ExternalLinkIcon}
-                  label="弹出独立窗口播放"
-                  onClick={() => onPlay(t.id)}
+                  label={t("library.action.popOut")}
+                  onClick={() => onPlay(item.id)}
                 />
                 <IconBtn
                   icon={FolderOpenIcon}
-                  label="在访达中显示"
-                  onClick={() => void send({ type: "revealInFinder", id: t.id })}
+                  label={t("common.revealInFinder")}
+                  onClick={() => void send({ type: "revealInFinder", id: item.id })}
                 />
                 <IconBtn
                   icon={Trash2Icon}
-                  label="从媒体库移除"
-                  onClick={() => void send({ type: "delete", id: t.id }, "已从媒体库移除")}
+                  label={t("library.action.remove")}
+                  onClick={() =>
+                    void send({ type: "delete", id: item.id }, t("library.toast.removed"))
+                  }
                 />
               </div>
             ))}
@@ -314,6 +330,7 @@ const updateSettings = (settings: Partial<VideoXSettings>) =>
   void send({ type: "settings", settings });
 
 function ModelsSection({ value }: { value: VideoXSettings }) {
+  const { t } = useI18n();
   const [provider, setProvider] = useState(value.provider);
   const [baseUrl, setBaseUrl] = useState(value.baseUrl);
   const [model, setModel] = useState(value.model);
@@ -322,6 +339,18 @@ function ModelsSection({ value }: { value: VideoXSettings }) {
   const [testing, setTesting] = useState(false);
   const [ollamaList, setOllamaList] = useState<string[]>([]);
   const [loadingOllama, setLoadingOllama] = useState(false);
+
+  const providerOpts = useMemo(
+    () =>
+      [
+        { value: "DeepSeek", label: "DeepSeek" },
+        { value: "OpenAI", label: "OpenAI" },
+        { value: "Anthropic", label: "Claude (Anthropic)" },
+        { value: "Ollama", label: t("settings.translation.providerOllama") },
+        { value: "Custom", label: t("settings.translation.providerCustom") },
+      ] as const,
+    [t],
+  );
 
   const changed = provider !== value.provider || baseUrl !== value.baseUrl;
 
@@ -363,7 +392,7 @@ function ModelsSection({ value }: { value: VideoXSettings }) {
         },
         key,
       },
-      runTest ? undefined : "翻译配置已保存",
+      runTest ? undefined : t("settings.translation.saved"),
     );
     if (!ok) return;
     setKey(undefined);
@@ -378,11 +407,11 @@ function ModelsSection({ value }: { value: VideoXSettings }) {
   }
 
   return (
-    <Group title="大模型翻译引擎">
-      <Field label="服务商">
-        <LabeledSelect value={provider} options={PROVIDER_OPTS} onChange={onProviderChange} />
+    <Group title={t("settings.translation.engineTitle")}>
+      <Field label={t("settings.translation.provider")}>
+        <LabeledSelect value={provider} options={providerOpts} onChange={onProviderChange} />
       </Field>
-      <Field label="接口地址">
+      <Field label={t("settings.translation.baseUrl")}>
         <input
           value={baseUrl}
           onChange={(e) => setBaseUrl(e.target.value)}
@@ -390,7 +419,7 @@ function ModelsSection({ value }: { value: VideoXSettings }) {
           className={inputCls + " flex-1 font-mono"}
         />
       </Field>
-      <Field label="模型名">
+      <Field label={t("settings.translation.model")}>
         {provider === "Ollama" && ollamaList.length > 0 ? (
           <>
             <LabeledSelect
@@ -399,7 +428,11 @@ function ModelsSection({ value }: { value: VideoXSettings }) {
               onChange={setModel}
             />
             <IconBtn
-              label={loadingOllama ? "刷新中…" : "刷新本机 Ollama 模型列表"}
+              label={
+                loadingOllama
+                  ? t("settings.translation.ollamaRefreshing")
+                  : t("settings.translation.ollamaRefresh")
+              }
               icon={RotateCwIcon}
               onClick={() => void refreshOllama(baseUrl)}
             />
@@ -414,7 +447,7 @@ function ModelsSection({ value }: { value: VideoXSettings }) {
             />
             {provider === "Ollama" ? (
               <IconBtn
-                label="检测本机 Ollama 模型"
+                label={t("settings.translation.ollamaDetect")}
                 icon={RotateCwIcon}
                 onClick={() => void refreshOllama(baseUrl)}
               />
@@ -422,22 +455,22 @@ function ModelsSection({ value }: { value: VideoXSettings }) {
           </>
         )}
       </Field>
-      <Field label="API Key">
+      <Field label={t("settings.translation.apiKey")}>
         <input
           type="password"
           value={key ?? ""}
           onChange={(e) => setKey(e.target.value)}
           placeholder={
             value.hasApiKey
-              ? `已保存 (${value.keyPreview})，留空保持不变`
+              ? t("settings.translation.apiKeySaved", { preview: value.keyPreview })
               : provider === "Ollama"
-                ? "本地 Ollama 可留空"
-                : "输入 API Key"
+                ? t("settings.translation.apiKeyOllama")
+                : t("settings.translation.apiKeyInput")
           }
           className={inputCls + " flex-1 font-mono"}
         />
       </Field>
-      <Field label="每批句数" hint="滑动窗口">
+      <Field label={t("settings.translation.batchSize")} hint={t("settings.translation.batchHint")}>
         <input
           type="number"
           min={5}
@@ -449,20 +482,30 @@ function ModelsSection({ value }: { value: VideoXSettings }) {
       </Field>
       <p className="mt-2.5 text-[11.5px] leading-relaxed text-(--fg)/45">
         {changed
-          ? "切换服务商或地址后，保存时会自动清除旧密钥。"
-          : "密钥通过 macOS 系统钥匙串加密保存，绝不以明文写入本地配置。"}
+          ? t("settings.translation.keyChangedHint")
+          : t("settings.translation.keychainHint")}
       </p>
       <div className="mt-3.5 flex gap-2">
         <Btn primary onClick={() => void save(false)}>
-          保存配置
+          {t("settings.translation.save")}
         </Btn>
-        <Btn onClick={() => void save(true)}>{testing ? "测试中…" : "保存并测试连通性"}</Btn>
+        <Btn onClick={() => void save(true)}>
+          {testing ? t("settings.translation.testing") : t("settings.translation.saveAndTest")}
+        </Btn>
       </div>
     </Group>
   );
 }
 
-const SETTINGS_TABS = ["通用", "下载", "翻译引擎", "导出", "存储与清理", "本地工具"] as const;
+const SETTINGS_TABS = [
+  "general",
+  "downloads",
+  "translation",
+  "export",
+  "storage",
+  "tools",
+] as const;
+type SettingsTab = (typeof SETTINGS_TABS)[number];
 
 function formatDiskBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return "0 MB";
@@ -471,14 +514,36 @@ function formatDiskBytes(bytes: number): string {
 }
 
 export function SettingsView({ data }: { data: VideoXSnapshot }) {
+  const { locale, t } = useI18n();
   const { settings: s, capabilities: c, tasks } = data;
-  const [tab, setTab] = useState<(typeof SETTINGS_TABS)[number]>("下载");
+  const [tab, setTab] = useState<SettingsTab>("general");
   const [installingAsr, setInstallingAsr] = useState(false);
   const [cleaning, setCleaning] = useState<string | null>(null);
 
-  const totalVideoBytes = tasks.reduce((sum, t) => sum + (t.meta?.size ?? 0), 0);
-  const completedCount = tasks.filter((t) => Boolean(t.meta && t.revision)).length;
-  const failedCount = tasks.filter((t) => t.state === "error" || t.state === "cancelled").length;
+  const tabLabels: Record<SettingsTab, string> = {
+    general: t("settings.tab.general"),
+    downloads: t("settings.tab.downloads"),
+    translation: t("settings.tab.translation"),
+    export: t("settings.tab.export"),
+    storage: t("settings.tab.storage"),
+    tools: t("settings.tab.tools"),
+  };
+  const toolLabels: Record<string, string> = {
+    "yt-dlp": t("settings.tools.ytdlp"),
+    ffmpeg: t("settings.tools.ffmpeg"),
+    ffprobe: t("settings.tools.ffprobe"),
+    mlx_whisper: t("settings.tools.mlxWhisper"),
+    whisper: t("settings.tools.whisper"),
+  };
+  const localeOpts = useMemo(() => getUiLocaleOptions(locale), [locale]);
+  const sourceLangOpts = useMemo(() => getSourceLangOptions(t), [t]);
+  const exportMeta = useMemo(() => getExportMeta(t), [t]);
+
+  const totalVideoBytes = tasks.reduce((sum, item) => sum + (item.meta?.size ?? 0), 0);
+  const completedCount = tasks.filter((item) => Boolean(item.meta && item.revision)).length;
+  const failedCount = tasks.filter(
+    (item) => item.state === "error" || item.state === "cancelled",
+  ).length;
 
   async function runCleanup(scope: "failed" | "posters" | "missing") {
     if (cleaning) return;
@@ -493,68 +558,78 @@ export function SettingsView({ data }: { data: VideoXSnapshot }) {
   return (
     <div className="flex min-h-0 flex-1">
       <nav className="w-[176px] shrink-0 border-r border-(--line) bg-(--panel) p-2">
-        {SETTINGS_TABS.map((t) => (
+        {SETTINGS_TABS.map((item) => (
           <button
-            key={t}
+            key={item}
             type="button"
-            onClick={() => setTab(t)}
+            onClick={() => setTab(item)}
             className={cn(
               "flex h-7 w-full items-center rounded-(--r) px-2.5 text-left text-[12.5px] transition-colors",
-              tab === t
+              tab === item
                 ? "bg-(--sel) font-medium text-(--fg)"
                 : "text-(--fg)/65 hover:bg-(--fg)/[0.04] hover:text-(--fg)",
             )}
           >
-            {t}
+            {tabLabels[item]}
           </button>
         ))}
       </nav>
 
       <div className="min-h-0 flex-1 overflow-y-auto p-6 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        <div className="mx-auto max-w-[540px] overflow-hidden rounded-(--r-lg) bg-(--panel) ring-1 ring-(--hair)">
-          {tab === "通用" ? (
-            <Group title="界面外观">
-              <Field label="主题模式">
+        <div className="mx-auto max-w-[560px] overflow-hidden rounded-(--r-lg) bg-(--panel) ring-1 ring-(--hair)">
+          {tab === "general" ? (
+            <Group title={t("settings.general.title")}>
+              <Field label={t("settings.general.appearance")}>
                 <div className="w-40">
                   <Seg
                     full
-                    options={["深色", "浅色"] as const}
-                    value={s.appearance === "dark" ? "深色" : "浅色"}
-                    onChange={(v) =>
-                      updateSettings({ appearance: v === "深色" ? "dark" : "light" })
+                    options={["dark", "light"] as const}
+                    renderLabel={(v) =>
+                      v === "dark" ? t("settings.general.dark") : t("settings.general.light")
                     }
+                    value={s.appearance}
+                    onChange={(appearance) => updateSettings({ appearance })}
                   />
                 </div>
+              </Field>
+              <Field label={t("settings.general.language")}>
+                <LabeledSelect
+                  value={s.locale ?? "system"}
+                  options={localeOpts}
+                  onChange={(nextLocale) => updateSettings({ locale: nextLocale })}
+                />
               </Field>
             </Group>
           ) : null}
 
-          {tab === "下载" ? (
-            <Group title="默认下载与鉴权">
-              <Field label="保存目录">
+          {tab === "downloads" ? (
+            <Group title={t("settings.downloads.title")}>
+              <Field label={t("settings.downloads.saveDir")}>
                 <span
                   className="min-w-0 flex-1 truncate font-mono text-[11.5px] text-(--fg)/70"
                   title={s.downloadDir}
                 >
                   {s.downloadDir}
                 </span>
-                <Btn onClick={() => void send({ type: "chooseDownloadDir" })}>更改</Btn>
+                <Btn onClick={() => void send({ type: "chooseDownloadDir" })}>
+                  {t("settings.downloads.changeDir")}
+                </Btn>
               </Field>
               <Options value={s} change={updateSettings} />
             </Group>
           ) : null}
 
-          {tab === "翻译引擎" ? (
+          {tab === "translation" ? (
             <>
-              <Group title="默认翻译语言">
-                <Field label="源语言">
+              <Group title={t("settings.translation.langTitle")}>
+                <Field label={t("downloads.option.sourceLang")}>
                   <LabeledSelect
                     value={s.sourceLang}
-                    options={SOURCE_LANG_OPTS}
+                    options={sourceLangOpts}
                     onChange={(sourceLang) => updateSettings({ sourceLang })}
                   />
                 </Field>
-                <Field label="目标语言">
+                <Field label={t("downloads.option.targetLang")}>
                   <LabeledSelect
                     value={s.targetLang}
                     options={TARGET_LANG_OPTS}
@@ -562,17 +637,17 @@ export function SettingsView({ data }: { data: VideoXSnapshot }) {
                   />
                 </Field>
                 <p className="mt-2 text-[11.5px] leading-relaxed text-(--fg)/45">
-                  默认开启源语言自动识别，支持定向翻译为多国语言；也可在编辑器或下载任务中单独指定。
+                  {t("settings.translation.langHint")}
                 </p>
               </Group>
               <ModelsSection value={s} />
             </>
           ) : null}
 
-          {tab === "导出" ? (
-            <Group title="默认导出方式">
+          {tab === "export" ? (
+            <Group title={t("settings.export.title")}>
               <div className="flex flex-col gap-1" role="radiogroup">
-                {EXPORT_META.map((item) => (
+                {exportMeta.map((item) => (
                   <Radio
                     key={item.id}
                     checked={s.exportFormat === item.id}
@@ -586,34 +661,34 @@ export function SettingsView({ data }: { data: VideoXSnapshot }) {
             </Group>
           ) : null}
 
-          {tab === "存储与清理" ? (
+          {tab === "storage" ? (
             <>
               <Group
-                title="本地存储概览"
+                title={t("settings.storage.title")}
                 action={
                   <Btn onClick={() => void send({ type: "openDownloadDir" })}>
                     <FolderOpenIcon className="size-3.5" />
-                    打开下载目录
+                    {t("settings.storage.openDir")}
                   </Btn>
                 }
               >
                 <div className="grid grid-cols-3 gap-2.5">
                   <div className="rounded-(--r) bg-(--well) px-3 py-2.5">
-                    <p className="text-[11px] text-(--fg)/45">已收录视频</p>
+                    <p className="text-[11px] text-(--fg)/45">{t("settings.storage.videos")}</p>
                     <p className="mt-1 text-[15px] font-semibold text-(--fg) tabular-nums">
-                      {completedCount} 个
+                      {t("settings.storage.videosCount", { count: completedCount })}
                     </p>
                   </div>
                   <div className="rounded-(--r) bg-(--well) px-3 py-2.5">
-                    <p className="text-[11px] text-(--fg)/45">视频占用空间</p>
+                    <p className="text-[11px] text-(--fg)/45">{t("settings.storage.space")}</p>
                     <p className="mt-1 text-[15px] font-semibold text-(--fg) tabular-nums">
                       {formatDiskBytes(totalVideoBytes)}
                     </p>
                   </div>
                   <div className="rounded-(--r) bg-(--well) px-3 py-2.5">
-                    <p className="text-[11px] text-(--fg)/45">失败 / 已取消</p>
+                    <p className="text-[11px] text-(--fg)/45">{t("settings.storage.failed")}</p>
                     <p className="mt-1 text-[15px] font-semibold text-(--fg) tabular-nums">
-                      {failedCount} 条
+                      {t("settings.storage.failedCount", { count: failedCount })}
                     </p>
                   </div>
                 </div>
@@ -621,45 +696,57 @@ export function SettingsView({ data }: { data: VideoXSnapshot }) {
                   className="mt-2.5 truncate font-mono text-[11px] text-(--fg)/40"
                   title={s.downloadDir}
                 >
-                  目录：{s.downloadDir}
+                  {t("settings.storage.dirLabel", { dir: s.downloadDir })}
                 </p>
               </Group>
 
-              <Group title="安全清理">
+              <Group title={t("settings.storage.cleanupTitle")}>
                 <div className="divide-y divide-(--hair)">
                   <div className="flex items-center justify-between gap-4 py-2.5">
                     <div className="min-w-0">
-                      <p className="text-[12.5px] font-medium text-(--fg)">清理失败与已取消任务</p>
+                      <p className="text-[12.5px] font-medium text-(--fg)">
+                        {t("settings.storage.cleanupFailedTitle")}
+                      </p>
                       <p className="mt-0.5 text-[11px] text-(--fg)/45">
-                        移除下载队列中的失败或已取消记录（不删除任何本地视频）
+                        {t("settings.storage.cleanupFailedDesc")}
                       </p>
                     </div>
                     <Btn onClick={() => void runCleanup("failed")}>
-                      {cleaning === "failed" ? "清理中…" : `清理 (${failedCount})`}
+                      {cleaning === "failed"
+                        ? t("settings.storage.cleaning")
+                        : t("settings.storage.cleanupCount", { count: failedCount })}
                     </Btn>
                   </div>
 
                   <div className="flex items-center justify-between gap-4 py-2.5">
                     <div className="min-w-0">
-                      <p className="text-[12.5px] font-medium text-(--fg)">清理封面缩略图缓存</p>
+                      <p className="text-[12.5px] font-medium text-(--fg)">
+                        {t("settings.storage.cleanupPostersTitle")}
+                      </p>
                       <p className="mt-0.5 text-[11px] text-(--fg)/45">
-                        释放本地缓存的视频封面图，浏览媒体库时会自动重新生成
+                        {t("settings.storage.cleanupPostersDesc")}
                       </p>
                     </div>
                     <Btn onClick={() => void runCleanup("posters")}>
-                      {cleaning === "posters" ? "清理中…" : "清空缓存"}
+                      {cleaning === "posters"
+                        ? t("settings.storage.cleaning")
+                        : t("settings.storage.clearCache")}
                     </Btn>
                   </div>
 
                   <div className="flex items-center justify-between gap-4 py-2.5">
                     <div className="min-w-0">
-                      <p className="text-[12.5px] font-medium text-(--fg)">清理失效媒体记录</p>
+                      <p className="text-[12.5px] font-medium text-(--fg)">
+                        {t("settings.storage.cleanupMissingTitle")}
+                      </p>
                       <p className="mt-0.5 text-[11px] text-(--fg)/45">
-                        自动检测并移除本地文件已被移动或手动删除的媒体库条目
+                        {t("settings.storage.cleanupMissingDesc")}
                       </p>
                     </div>
                     <Btn onClick={() => void runCleanup("missing")}>
-                      {cleaning === "missing" ? "扫描中…" : "扫描清理"}
+                      {cleaning === "missing"
+                        ? t("settings.storage.scanning")
+                        : t("settings.storage.scanCleanup")}
                     </Btn>
                   </div>
                 </div>
@@ -667,13 +754,13 @@ export function SettingsView({ data }: { data: VideoXSnapshot }) {
             </>
           ) : null}
 
-          {tab === "本地工具" ? (
+          {tab === "tools" ? (
             <Group
-              title="本机运行环境"
+              title={t("settings.tools.title")}
               action={
-                <Btn onClick={() => void send({ type: "refresh" }, "已重新检测本地工具")}>
+                <Btn onClick={() => void send({ type: "refresh" }, t("settings.tools.rechecked"))}>
                   <RotateCwIcon className="size-3.5" />
-                  重新检测
+                  {t("settings.tools.recheck")}
                 </Btn>
               }
             >
@@ -682,10 +769,10 @@ export function SettingsView({ data }: { data: VideoXSnapshot }) {
                   <div key={name} className="flex items-center justify-between gap-4 py-2.5">
                     <div className="min-w-0">
                       <p className="text-[12.5px] font-medium text-(--fg)">
-                        {TOOL_LABELS[name] ?? name}
+                        {toolLabels[name] ?? name}
                       </p>
                       <p className="mt-0.5 truncate font-mono text-[11px] text-(--fg)/40">
-                        {b.path ?? "未在系统路径中找到"}
+                        {b.path ?? t("settings.tools.notFound")}
                       </p>
                     </div>
                     <span
@@ -699,7 +786,7 @@ export function SettingsView({ data }: { data: VideoXSnapshot }) {
                       ) : (
                         <CircleDashedIcon className="size-3.5" />
                       )}
-                      {b.version ?? "未安装"}
+                      {b.version ?? t("settings.tools.notInstalled")}
                     </span>
                   </div>
                 ))}
@@ -707,9 +794,11 @@ export function SettingsView({ data }: { data: VideoXSnapshot }) {
               {!c.mlx_whisper.path ? (
                 <div className="mt-3 flex items-center justify-between gap-3 rounded-(--r) bg-(--well) px-3 py-2.5">
                   <div className="min-w-0">
-                    <p className="text-[12px] font-medium text-(--fg)">需要离线转写无字幕视频？</p>
+                    <p className="text-[12px] font-medium text-(--fg)">
+                      {t("settings.tools.asrBannerTitle")}
+                    </p>
                     <p className="mt-0.5 text-[11px] text-(--fg)/45">
-                      一键为 Apple Silicon 安装 mlx-whisper（首次运行自动拉取模型）
+                      {t("settings.tools.asrBannerDesc")}
                     </p>
                   </div>
                   <Btn
@@ -724,17 +813,19 @@ export function SettingsView({ data }: { data: VideoXSnapshot }) {
                       }
                     }}
                   >
-                    {installingAsr ? "安装中…" : "一键安装"}
+                    {installingAsr
+                      ? t("settings.tools.installing")
+                      : t("settings.tools.installNow")}
                   </Btn>
                 </div>
               ) : null}
               <p className="mt-3 text-[11.5px] leading-relaxed text-(--fg)/45">
-                MP4 硬字幕烧录：
+                {t("settings.tools.libassLabel")}
                 {c.ffmpeg.libass
-                  ? "系统 FFmpeg 已内置 libass"
+                  ? t("settings.tools.libassBuiltin")
                   : c.ffmpeg.burnPath
-                    ? "已自动启用内置 libass 烧录模块"
-                    : "缺少 libass，暂仅支持 MKV/SRT/ASS"}
+                    ? t("settings.tools.libassBundled")
+                    : t("settings.tools.libassMissing")}
               </p>
             </Group>
           ) : null}

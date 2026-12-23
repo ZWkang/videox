@@ -1,4 +1,5 @@
 import { fileURLToPath } from "node:url";
+import { createTranslator, resolveUiLocale } from "@snap/core";
 import { app, BrowserWindow, Menu, screen, type WebContents } from "electron";
 import type {
   PlayerOpenOptions,
@@ -56,10 +57,16 @@ export class VideoXPlayerWindowManager {
     return display.workArea;
   }
 
+  private getTranslator() {
+    const locale = resolveUiLocale(this.service.snapshot().settings.locale, app.getLocale());
+    return createTranslator(locale);
+  }
+
   private resolveTaskAspect(taskId: string): { title: string; ratio: number } {
-    const task = this.service.snapshot().tasks.find((t) => t.id === taskId);
+    const t = this.getTranslator();
+    const task = this.service.snapshot().tasks.find((item) => item.id === taskId);
     return {
-      title: task?.title || "VideoX 播放器",
+      title: task?.title || t("player.defaultTitle"),
       ratio: normalizeAspectRatio(task?.meta?.width, task?.meta?.height),
     };
   }
@@ -254,16 +261,17 @@ export class VideoXPlayerWindowManager {
   showContextMenu(): void {
     const win = this.win;
     if (!win || win.isDestroyed()) return;
+    const t = this.getTranslator();
     const isPip = this.state.mode === "pip";
     const menu = Menu.buildFromTemplate([
       {
-        label: isPip ? "展开为独立播放窗口" : "切换为画中画小窗",
+        label: isPip ? t("main.playerMenu.expand") : t("main.playerMenu.pip"),
         click: () => {
           this.update({ mode: isPip ? "standard" : "pip" });
         },
       },
       {
-        label: "窗口置顶",
+        label: t("main.playerMenu.alwaysOnTop"),
         type: "checkbox",
         checked: this.state.alwaysOnTop,
         click: () => {
@@ -273,7 +281,9 @@ export class VideoXPlayerWindowManager {
       ...(!isPip
         ? [
             {
-              label: this.state.fullscreen ? "退出全屏" : "全屏播放",
+              label: this.state.fullscreen
+                ? t("main.playerMenu.exitFullscreen")
+                : t("main.playerMenu.enterFullscreen"),
               click: () => {
                 this.update({ fullscreen: !this.state.fullscreen });
               },
@@ -282,14 +292,14 @@ export class VideoXPlayerWindowManager {
         : []),
       { type: "separator" },
       {
-        label: "返回主窗口编辑字幕",
+        label: t("main.playerMenu.backToMain"),
         click: () => {
           this.focusMainAndHidePip();
         },
       },
       { type: "separator" },
       {
-        label: "关闭播放窗口",
+        label: t("main.playerMenu.close"),
         click: () => {
           this.close();
         },

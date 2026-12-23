@@ -31,14 +31,15 @@ import {
   active,
   durationShort,
   formatError,
+  getSourceLangOptions,
   inputCls,
   LabeledSelect,
   notice,
   poster,
   send,
-  SOURCE_LANG_OPTS,
   TARGET_LANG_OPTS,
 } from "./common";
+import { useI18n } from "./i18n";
 
 function extractUrls(raw: string): string[] {
   const matches = raw.match(/https?:\/\/[^\s"'<>]+/gi);
@@ -46,27 +47,7 @@ function extractUrls(raw: string): string[] {
   return raw.trim().split(/\s+/).filter(Boolean);
 }
 
-type QueueFilter = "全部" | "进行中" | "已完成" | "失败";
-
-const STATE_LABELS: Record<VideoTask["state"], string> = {
-  queued: "排队中",
-  downloading: "下载中",
-  extracting_subs: "生成字幕",
-  translating: "翻译中",
-  done: "已完成",
-  error: "失败",
-  cancelled: "已取消",
-};
-
-const QUALITY_OPTS = [
-  { value: "best", label: "最佳画质" },
-  { value: "2160", label: "4K · 2160p" },
-  { value: "1440", label: "2K · 1440p" },
-  { value: "1080", label: "1080p 高清" },
-  { value: "720", label: "720p 标清" },
-  { value: "480", label: "480p 流畅" },
-  { value: "360", label: "360p 极速" },
-] as const;
+type QueueFilter = "all" | "active" | "done" | "error";
 
 const FORMAT_OPTS = [
   { value: "mp4", label: "MP4" },
@@ -78,12 +59,6 @@ const BROWSER_OPTS = [
   { value: "safari", label: "Safari" },
   { value: "firefox", label: "Firefox" },
   { value: "arc", label: "Arc" },
-] as const;
-
-const ASR_OPTS = [
-  { value: "off", label: "仅原生字幕" },
-  { value: "mlx_whisper", label: "mlx-whisper" },
-  { value: "whisper", label: "Whisper CLI" },
 ] as const;
 
 function formatSize(bytes?: number) {
@@ -99,28 +74,53 @@ export function Options({
   value: DownloadOptions;
   change: (p: Partial<DownloadOptions>) => void;
 }) {
+  const { t } = useI18n();
+  const qualityOpts = useMemo(
+    () =>
+      [
+        { value: "best", label: t("downloads.quality.best") },
+        { value: "2160", label: t("downloads.quality.2160") },
+        { value: "1440", label: t("downloads.quality.1440") },
+        { value: "1080", label: t("downloads.quality.1080") },
+        { value: "720", label: t("downloads.quality.720") },
+        { value: "480", label: t("downloads.quality.480") },
+        { value: "360", label: t("downloads.quality.360") },
+      ] as const,
+    [t],
+  );
+  const asrOpts = useMemo(
+    () =>
+      [
+        { value: "off", label: t("downloads.asr.off") },
+        { value: "mlx_whisper", label: "mlx-whisper" },
+        { value: "whisper", label: "Whisper CLI" },
+      ] as const,
+    [t],
+  );
+  const sourceLangOpts = useMemo(() => getSourceLangOptions(t), [t]);
+
   return (
     <>
-      <Field label="画质">
+      <Field label={t("downloads.option.quality")}>
         <LabeledSelect
           value={value.quality}
-          options={QUALITY_OPTS}
+          options={qualityOpts}
           onChange={(quality) => change({ quality })}
         />
       </Field>
-      <Field label="封装格式">
+      <Field label={t("downloads.option.container")}>
         <LabeledSelect
           value={value.format}
           options={FORMAT_OPTS}
           onChange={(format) => change({ format })}
         />
       </Field>
-      <Field label="登录凭证">
+      <Field label={t("downloads.option.cookies")}>
         <Toggle checked={value.cookies} onChange={(cookies) => change({ cookies })} />
-        <span className="text-[11.5px] text-(--fg)/45">读取浏览器 Cookies</span>
+        <span className="text-[11.5px] text-(--fg)/45">{t("downloads.option.cookiesHint")}</span>
       </Field>
       {value.cookies ? (
-        <Field label="浏览器">
+        <Field label={t("downloads.option.browser")}>
           <LabeledSelect
             value={value.browser}
             options={BROWSER_OPTS}
@@ -128,23 +128,25 @@ export function Options({
           />
         </Field>
       ) : null}
-      <Field label="自动翻译">
+      <Field label={t("downloads.option.autoTranslate")}>
         <Toggle
           checked={value.autoTranslate}
           onChange={(autoTranslate) => change({ autoTranslate })}
         />
-        <span className="text-[11.5px] text-(--fg)/45">下载完立即翻译字幕</span>
+        <span className="text-[11.5px] text-(--fg)/45">
+          {t("downloads.option.autoTranslateHint")}
+        </span>
       </Field>
       {value.autoTranslate ? (
         <>
-          <Field label="源语言">
+          <Field label={t("downloads.option.sourceLang")}>
             <LabeledSelect
               value={value.sourceLang ?? DEFAULT_SOURCE_LANG}
-              options={SOURCE_LANG_OPTS}
+              options={sourceLangOpts}
               onChange={(sourceLang) => change({ sourceLang })}
             />
           </Field>
-          <Field label="目标语言">
+          <Field label={t("downloads.option.targetLang")}>
             <LabeledSelect
               value={value.targetLang ?? DEFAULT_TARGET_LANG}
               options={TARGET_LANG_OPTS}
@@ -153,14 +155,14 @@ export function Options({
           </Field>
         </>
       ) : null}
-      <Field label="语音识别">
-        <LabeledSelect value={value.asr} options={ASR_OPTS} onChange={(asr) => change({ asr })} />
+      <Field label={t("downloads.option.asr")}>
+        <LabeledSelect value={value.asr} options={asrOpts} onChange={(asr) => change({ asr })} />
       </Field>
-      <Field label="代理地址">
+      <Field label={t("downloads.option.proxy")}>
         <input
           value={value.proxy ?? ""}
           onChange={(e) => change({ proxy: e.target.value })}
-          placeholder="如 http://127.0.0.1:7890（留空走系统默认）"
+          placeholder={t("downloads.option.proxyPlaceholder")}
           className={cn(inputCls, "w-full font-mono")}
         />
       </Field>
@@ -177,9 +179,10 @@ export function DownloadsView({
   onPlay: (id: string) => void;
   onSubtitles: (id: string) => void;
 }) {
+  const { t } = useI18n();
   const { tasks, settings, capabilities } = data;
   const [text, setText] = useState("");
-  const [filter, setFilter] = useState<QueueFilter>("全部");
+  const [filter, setFilter] = useState<QueueFilter>("all");
   const [opts, setOpts] = useState<DownloadOptions>(settings);
   const [showMoreOpts, setShowMoreOpts] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -187,10 +190,48 @@ export function DownloadsView({
   const [probed, setProbed] = useState<ProbeResult | null>(null);
   const [pickedQuality, setPickedQuality] = useState<DownloadOptions["quality"]>(settings.quality);
 
+  const qualityOpts = useMemo(
+    () =>
+      [
+        { value: "best", label: t("downloads.quality.best") },
+        { value: "2160", label: t("downloads.quality.2160") },
+        { value: "1440", label: t("downloads.quality.1440") },
+        { value: "1080", label: t("downloads.quality.1080") },
+        { value: "720", label: t("downloads.quality.720") },
+        { value: "480", label: t("downloads.quality.480") },
+        { value: "360", label: t("downloads.quality.360") },
+      ] as const,
+    [t],
+  );
+  const asrOpts = useMemo(
+    () =>
+      [
+        { value: "off", label: t("downloads.asr.off") },
+        { value: "mlx_whisper", label: "mlx-whisper" },
+        { value: "whisper", label: "Whisper CLI" },
+      ] as const,
+    [t],
+  );
+  const stateLabels: Record<VideoTask["state"], string> = {
+    queued: t("downloads.state.queued"),
+    downloading: t("downloads.state.downloading"),
+    extracting_subs: t("downloads.state.extracting_subs"),
+    translating: t("downloads.state.translating"),
+    done: t("downloads.state.done"),
+    error: t("downloads.state.error"),
+    cancelled: t("downloads.state.cancelled"),
+  };
+  const filterLabels: Record<QueueFilter, string> = {
+    all: t("downloads.filter.all"),
+    active: t("downloads.filter.active"),
+    done: t("downloads.filter.done"),
+    error: t("downloads.filter.error"),
+  };
+
   const visibleTasks = useMemo(() => {
-    if (filter === "进行中") return tasks.filter((t) => active(t) || t.paused);
-    if (filter === "已完成") return tasks.filter((t) => t.state === "done");
-    if (filter === "失败") return tasks.filter((t) => t.state === "error");
+    if (filter === "active") return tasks.filter((task) => active(task) || task.paused);
+    if (filter === "done") return tasks.filter((task) => task.state === "done");
+    if (filter === "error") return tasks.filter((task) => task.state === "error");
     return tasks;
   }, [tasks, filter]);
 
@@ -269,7 +310,7 @@ export function DownloadsView({
                   setText(e.target.value);
                   if (!e.target.value.trim()) setProbed(null);
                 }}
-                placeholder="粘贴 YouTube、X (Twitter)、Instagram 等视频链接，回车直接下载…"
+                placeholder={t("downloads.input.placeholder")}
                 className="h-full flex-1 bg-transparent text-[13px] text-(--fg) outline-none placeholder:text-(--fg)/35"
               />
               {hasText ? (
@@ -282,7 +323,7 @@ export function DownloadsView({
                   className="flex h-7 shrink-0 items-center gap-1 rounded-(--r) px-2 text-[12px] text-(--fg)/55 transition-colors hover:bg-(--btn) hover:text-(--fg)"
                 >
                   <XIcon className="size-3.5" />
-                  清空
+                  {t("downloads.action.clear")}
                 </button>
               ) : (
                 <button
@@ -291,7 +332,7 @@ export function DownloadsView({
                   className="flex h-7 shrink-0 items-center gap-1 rounded-(--r) px-2 text-[12px] text-(--fg)/55 transition-colors hover:bg-(--btn) hover:text-(--fg)"
                 >
                   <ClipboardPasteIcon className="size-3.5" />
-                  粘贴
+                  {t("downloads.action.paste")}
                 </button>
               )}
               <span className="h-4 w-px shrink-0 bg-(--hair)" />
@@ -304,7 +345,7 @@ export function DownloadsView({
                 onClick={() => void add()}
               >
                 <DownloadIcon className="size-3.5" />
-                下载
+                {t("downloads.action.download")}
               </Btn>
             </div>
 
@@ -314,24 +355,24 @@ export function DownloadsView({
               className="flex h-10 shrink-0 items-center gap-1.5 rounded-[10px] bg-(--field) px-3.5 text-[12.5px] font-medium whitespace-nowrap text-(--fg)/90 ring-1 ring-(--hair) transition-colors hover:bg-(--btn-hover)"
             >
               <FolderUpIcon className="size-3.5 text-(--fg)/65" />
-              导入本地视频
+              {t("downloads.action.importLocal")}
             </button>
           </div>
 
           {/* Quiet Inline Options Strip */}
           <div className="mt-2 flex flex-wrap items-center gap-1 text-[12px]">
             <div className="flex items-center gap-1 pl-0.5">
-              <span className="text-[12px] text-(--fg)/45">画质</span>
+              <span className="text-[12px] text-(--fg)/45">{t("downloads.option.quality")}</span>
               <LabeledSelect
                 className="h-7 w-auto flex-none bg-transparent px-1.5 font-medium text-(--fg)/90 hover:bg-(--btn) dark:bg-transparent dark:hover:bg-(--btn)"
                 value={opts.quality}
-                options={QUALITY_OPTS}
+                options={qualityOpts}
                 onChange={(quality) => setOpts({ ...opts, quality })}
               />
             </div>
 
             <div className="ml-1.5 flex items-center gap-1">
-              <span className="text-[12px] text-(--fg)/45">格式</span>
+              <span className="text-[12px] text-(--fg)/45">{t("downloads.option.format")}</span>
               <LabeledSelect
                 className="h-7 w-auto flex-none bg-transparent px-1.5 font-medium text-(--fg)/90 hover:bg-(--btn) dark:bg-transparent dark:hover:bg-(--btn)"
                 value={opts.format}
@@ -347,7 +388,7 @@ export function DownloadsView({
                 checked={opts.autoTranslate}
                 onChange={(autoTranslate) => setOpts({ ...opts, autoTranslate })}
               />
-              <span>自动翻译字幕</span>
+              <span>{t("downloads.option.autoTranslateShort")}</span>
             </label>
 
             <span className="mx-1.5 h-3 w-px bg-(--hair)" />
@@ -363,7 +404,7 @@ export function DownloadsView({
               )}
             >
               <SlidersHorizontalIcon className="size-3.5" />
-              更多选项
+              {t("downloads.option.more")}
               {hasAdvancedOpts ? <span className="size-1.5 rounded-full bg-(--accent)" /> : null}
             </button>
           </div>
@@ -376,7 +417,7 @@ export function DownloadsView({
                     checked={opts.cookies}
                     onChange={(cookies) => setOpts({ ...opts, cookies })}
                   />
-                  <span>读取浏览器 Cookies</span>
+                  <span>{t("downloads.option.cookiesHint")}</span>
                 </label>
                 {opts.cookies ? (
                   <LabeledSelect
@@ -387,16 +428,16 @@ export function DownloadsView({
                   />
                 ) : null}
                 <div className="flex items-center gap-2 text-[12px] text-(--fg)/75">
-                  <span className="text-(--fg)/50">本地语音识别</span>
+                  <span className="text-(--fg)/50">{t("downloads.option.localAsr")}</span>
                   <LabeledSelect
-                    className="w-[116px] flex-none"
+                    className="w-[128px] flex-none"
                     value={opts.asr}
-                    options={ASR_OPTS}
+                    options={asrOpts}
                     onChange={(asr) => setOpts({ ...opts, asr })}
                   />
                 </div>
                 <div className="flex items-center gap-2 text-[12px] text-(--fg)/75">
-                  <span className="text-(--fg)/50">代理</span>
+                  <span className="text-(--fg)/50">{t("downloads.option.proxyShort")}</span>
                   <input
                     value={opts.proxy ?? ""}
                     onChange={(e) => setOpts({ ...opts, proxy: e.target.value })}
@@ -406,13 +447,11 @@ export function DownloadsView({
                 </div>
                 {opts.browser === "arc" && opts.cookies && !capabilities["yt-dlp"].arc ? (
                   <span className="text-[11px] text-(--warn)">
-                    当前 yt-dlp 不支持 Arc Cookies，建议改用 Chrome 或 Safari
+                    {t("downloads.option.arcUnsupported")}
                   </span>
                 ) : null}
               </div>
-              <p className="mt-2 text-[11px] text-(--fg)/45">
-                Ins / 受限内容建议开启浏览器 Cookies，无法直连时可填写代理地址
-              </p>
+              <p className="mt-2 text-[11px] text-(--fg)/45">{t("downloads.option.moreHint")}</p>
             </div>
           ) : null}
 
@@ -436,7 +475,11 @@ export function DownloadsView({
                     <p className="line-clamp-1 text-[13.5px] font-medium text-(--fg)">
                       {probed.title}
                     </p>
-                    <IconBtn label="关闭预览" icon={XIcon} onClick={() => setProbed(null)} />
+                    <IconBtn
+                      label={t("downloads.probe.close")}
+                      icon={XIcon}
+                      onClick={() => setProbed(null)}
+                    />
                   </div>
                   <p className="mt-1 flex flex-wrap items-center gap-2 text-[11.5px] text-(--fg)/50 tabular-nums">
                     {probed.channel ? <span>{probed.channel}</span> : null}
@@ -444,10 +487,12 @@ export function DownloadsView({
                     {probed.subLang ? (
                       <span className="inline-flex items-center gap-1 rounded bg-(--ok)/15 px-1.5 py-0.5 text-[10.5px] text-(--ok)">
                         <SubtitlesIcon className="size-3" />
-                        {probed.subNative ? "人工字幕" : "自动字幕"} ({probed.subLang})
+                        {probed.subNative
+                          ? t("downloads.probe.subNative", { lang: probed.subLang })
+                          : t("downloads.probe.subAuto", { lang: probed.subLang })}
                       </span>
                     ) : (
-                      <span className="text-(--fg)/40">无原生字幕</span>
+                      <span className="text-(--fg)/40">{t("downloads.probe.noSub")}</span>
                     )}
                   </p>
                   <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
@@ -483,16 +528,17 @@ export function DownloadsView({
       <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         <div className="mx-auto max-w-[920px]">
           <div className="mb-3 flex items-center justify-between gap-3">
-            <div className="w-[240px]">
+            <div className="w-[260px]">
               <Seg
                 full
                 value={filter}
-                options={["全部", "进行中", "已完成", "失败"] as const}
+                options={["all", "active", "done", "error"] as const}
+                renderLabel={(v) => filterLabels[v]}
                 onChange={setFilter}
               />
             </div>
             <span className="text-[11.5px] text-(--fg)/45 tabular-nums">
-              共 {visibleTasks.length} 项任务
+              {t("downloads.count", { count: visibleTasks.length })}
             </span>
           </div>
           {visibleTasks.length === 0 ? (
@@ -501,29 +547,27 @@ export function DownloadsView({
                 <DownloadIcon className="size-5" strokeWidth={1.6} />
               </span>
               <p className="mt-1 text-[13.5px] font-medium text-(--fg)/75">
-                {tasks.length ? "当前筛选下没有任务" : "粘贴链接即可开始下载"}
+                {tasks.length ? t("downloads.empty.filteredTitle") : t("downloads.empty.title")}
               </p>
               <p className="text-[12px] text-(--fg)/45">
-                {tasks.length
-                  ? "切换上方筛选条件查看其他任务"
-                  : "下载完成后可直接在应用内播放，或按需一键生成字幕"}
+                {tasks.length ? t("downloads.empty.filteredHint") : t("downloads.empty.hint")}
               </p>
             </div>
           ) : (
             <div className="flex flex-col gap-2">
-              {visibleTasks.map((t) => {
-                const isRunning = active(t);
-                const ready = Boolean(t.meta && t.revision > 0);
+              {visibleTasks.map((task) => {
+                const isRunning = active(task);
+                const ready = Boolean(task.meta && task.revision > 0);
                 const needsAuth =
-                  t.state === "error" &&
-                  /sign in|login|cookies|age|bot|403|401|412|rate-limit/i.test(t.error ?? "");
-                const confirming = confirmDeleteId === t.id;
+                  task.state === "error" &&
+                  /sign in|login|cookies|age|bot|403|401|412|rate-limit/i.test(task.error ?? "");
+                const confirming = confirmDeleteId === task.id;
 
                 return (
                   <div
-                    key={t.id}
+                    key={task.id}
                     onClick={() => {
-                      if (ready) onSubtitles(t.id);
+                      if (ready) onSubtitles(task.id);
                     }}
                     className={cn(
                       "group flex items-center gap-3.5 rounded-xl bg-(--panel) p-3 ring-1 ring-(--hair) transition-all",
@@ -532,10 +576,10 @@ export function DownloadsView({
                   >
                     {/* Thumbnail */}
                     <div className="relative aspect-video w-28 shrink-0 overflow-hidden rounded-lg bg-black/80 ring-1 ring-white/[0.06]">
-                      {t.file && t.meta ? (
+                      {task.file && task.meta ? (
                         <>
                           <img
-                            src={poster(t.id)}
+                            src={poster(task.id)}
                             alt=""
                             loading="lazy"
                             className="size-full object-cover"
@@ -546,7 +590,7 @@ export function DownloadsView({
                             </span>
                           </span>
                           <span className="absolute right-1.5 bottom-1 rounded bg-black/75 px-1 py-0.5 font-mono text-[10px] text-white/90 tabular-nums">
-                            {durationShort(t.meta.duration)}
+                            {durationShort(task.meta.duration)}
                           </span>
                         </>
                       ) : (
@@ -562,50 +606,59 @@ export function DownloadsView({
 
                     {/* Details */}
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-[13.5px] font-medium text-(--fg)">{t.title}</p>
+                      <p className="truncate text-[13.5px] font-medium text-(--fg)">{task.title}</p>
 
                       <div className="mt-1.5 flex items-center gap-2.5 text-[11.5px] text-(--fg)/50 tabular-nums">
                         <span
                           className={cn(
                             "inline-flex items-center rounded px-1.5 py-0.5 text-[10.5px] font-medium",
-                            t.state === "error"
+                            task.state === "error"
                               ? "bg-(--danger)/12 text-(--danger)"
-                              : t.state === "done"
+                              : task.state === "done"
                                 ? "bg-(--ok)/12 text-(--ok)"
                                 : isRunning
                                   ? "bg-(--sel) text-(--accent-text)"
                                   : "bg-(--well) text-(--fg)/55",
                           )}
                         >
-                          {t.paused ? "已暂停" : STATE_LABELS[t.state]}
+                          {task.paused ? t("downloads.state.paused") : stateLabels[task.state]}
                         </span>
 
-                        {isRunning || t.paused ? (
+                        {isRunning || task.paused ? (
                           <>
                             <span className="h-[4px] max-w-[180px] flex-1 overflow-hidden rounded-full bg-(--track)">
                               <span
                                 className="block h-full rounded-full bg-(--accent) transition-[width] duration-200"
-                                style={{ width: `${t.progress}%` }}
+                                style={{ width: `${task.progress}%` }}
                               />
                             </span>
                             <span>
-                              {t.state === "translating" && t.count > 0
-                                ? `${t.translated ?? 0}/${t.count} 句 (${t.progress.toFixed(0)}%)`
-                                : `${t.progress.toFixed(0)}%`}
+                              {task.state === "translating" && task.count > 0
+                                ? t("downloads.meta.translatingProgress", {
+                                    translated: task.translated ?? 0,
+                                    total: task.count,
+                                    progress: task.progress.toFixed(0),
+                                  })
+                                : `${task.progress.toFixed(0)}%`}
                             </span>
-                            {t.speed ? <span>{t.speed}</span> : null}
-                            {t.eta ? <span>剩余 {t.eta}</span> : null}
+                            {task.speed ? <span>{task.speed}</span> : null}
+                            {task.eta ? (
+                              <span>{t("downloads.meta.eta", { eta: task.eta })}</span>
+                            ) : null}
                           </>
-                        ) : t.meta ? (
+                        ) : task.meta ? (
                           <span>
-                            {t.meta.width}×{t.meta.height} · {(t.meta.size / 1048576).toFixed(1)} MB
-                            {t.count > 0
-                              ? ` · ${(t.translated ?? 0) > 0 ? "双语字幕" : "原文字幕"} (${t.count} 句)`
-                              : " · 无字幕"}
+                            {task.meta.width}×{task.meta.height} ·{" "}
+                            {(task.meta.size / 1048576).toFixed(1)} MB
+                            {task.count > 0
+                              ? (task.translated ?? 0) > 0
+                                ? t("downloads.meta.subBilingual", { count: task.count })
+                                : t("downloads.meta.subOriginal", { count: task.count })
+                              : t("downloads.meta.noSub")}
                           </span>
-                        ) : t.error ? (
+                        ) : task.error ? (
                           <span className="truncate text-(--danger)/85">
-                            {formatError(t.error)}
+                            {formatError(task.error)}
                           </span>
                         ) : null}
                       </div>
@@ -616,65 +669,70 @@ export function DownloadsView({
                       className="flex shrink-0 items-center gap-1"
                       onClick={(e) => e.stopPropagation()}
                     >
-                      {t.state === "downloading" && t.url ? (
+                      {task.state === "downloading" && task.url ? (
                         <IconBtn
-                          label="暂停下载"
+                          label={t("downloads.task.pause")}
                           icon={PauseIcon}
-                          onClick={() => void send({ type: "pause", id: t.id })}
+                          onClick={() => void send({ type: "pause", id: task.id })}
                         />
                       ) : null}
 
-                      {isRunning || t.paused ? (
+                      {isRunning || task.paused ? (
                         <IconBtn
-                          label="取消任务"
+                          label={t("downloads.task.cancel")}
                           icon={XIcon}
-                          onClick={() => void send({ type: "cancel", id: t.id })}
+                          onClick={() => void send({ type: "cancel", id: task.id })}
                         />
                       ) : null}
 
                       {ready ? (
                         <>
                           <IconBtn
-                            label="内嵌播放与字幕"
+                            label={t("downloads.task.openTheater")}
                             icon={PlayIcon}
-                            onClick={() => onSubtitles(t.id)}
+                            onClick={() => onSubtitles(task.id)}
                           />
                           <IconBtn
-                            label="弹出独立窗口"
+                            label={t("downloads.task.popOut")}
                             icon={ExternalLinkIcon}
-                            onClick={() => onPlay(t.id)}
+                            onClick={() => onPlay(task.id)}
                           />
                         </>
                       ) : null}
 
-                      {t.file && t.meta ? (
+                      {task.file && task.meta ? (
                         <IconBtn
-                          label="在访达中显示"
+                          label={t("common.revealInFinder")}
                           icon={FolderOpenIcon}
-                          onClick={() => void send({ type: "revealInFinder", id: t.id })}
+                          onClick={() => void send({ type: "revealInFinder", id: task.id })}
                         />
                       ) : null}
 
-                      {!isRunning && t.state !== "done" ? (
+                      {!isRunning && task.state !== "done" ? (
                         needsAuth ? (
                           <Btn
                             primary
                             onClick={() =>
                               void send({
                                 type: "retry",
-                                id: t.id,
-                                options: { ...t.options, cookies: true },
+                                id: task.id,
+                                options: { ...task.options, cookies: true },
                               })
                             }
                           >
-                            <KeyRoundIcon className="size-3.5" />用 {t.options.browser} 重试
+                            <KeyRoundIcon className="size-3.5" />
+                            {t("downloads.task.retryWithBrowser", {
+                              browser: task.options.browser,
+                            })}
                           </Btn>
                         ) : (
                           <IconBtn
-                            label={t.paused ? "继续下载" : "重试"}
-                            icon={t.paused ? PlayIcon : RotateCwIcon}
+                            label={
+                              task.paused ? t("downloads.task.resume") : t("downloads.task.retry")
+                            }
+                            icon={task.paused ? PlayIcon : RotateCwIcon}
                             onClick={() =>
-                              void send({ type: "retry", id: t.id, options: t.options })
+                              void send({ type: "retry", id: task.id, options: task.options })
                             }
                           />
                         )
@@ -687,25 +745,28 @@ export function DownloadsView({
                               type="button"
                               onClick={() => {
                                 setConfirmDeleteId(null);
-                                void send({ type: "delete", id: t.id }, "已移除任务");
+                                void send(
+                                  { type: "delete", id: task.id },
+                                  t("downloads.task.removed"),
+                                );
                               }}
                               className="vx-press flex h-7 items-center rounded-(--r) bg-[#D13A30] px-2.5 text-[12px] font-medium whitespace-nowrap text-white shadow-[0_1px_1.5px_rgba(209,58,48,0.2)] transition-colors hover:bg-[#BC3229] dark:bg-[#DC443A] dark:hover:bg-[#E65248]"
                             >
-                              确认移除
+                              {t("downloads.task.confirmRemove")}
                             </button>
                             <button
                               type="button"
                               onClick={() => setConfirmDeleteId(null)}
                               className="vx-press flex h-7 items-center rounded-(--r) bg-(--btn) px-2.5 text-[12px] font-medium whitespace-nowrap text-(--fg)/75 transition-colors hover:bg-(--btn-hover) hover:text-(--fg)"
                             >
-                              取消
+                              {t("common.cancel")}
                             </button>
                           </div>
                         ) : (
                           <IconBtn
-                            label="移除任务（保留本地文件）"
+                            label={t("downloads.task.removeTooltip")}
                             icon={Trash2Icon}
-                            onClick={() => setConfirmDeleteId(t.id)}
+                            onClick={() => setConfirmDeleteId(task.id)}
                           />
                         )
                       ) : null}

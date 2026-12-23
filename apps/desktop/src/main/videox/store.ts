@@ -4,8 +4,10 @@ import { join } from "node:path";
 import {
   DEFAULT_SOURCE_LANG,
   DEFAULT_TARGET_LANG,
+  DEFAULT_UI_LOCALE,
   isTranslationSourceLang,
   isTranslationTargetLang,
+  isUiLocalePreference,
   type StylePreset,
   type SubtitleCue,
   type VideoXSnapshot,
@@ -76,6 +78,7 @@ export class Store {
         presets: [],
         settings: {
           appearance: "dark",
+          locale: DEFAULT_UI_LOCALE,
           downloadDir,
           quality: "1080",
           format: "mp4",
@@ -100,6 +103,9 @@ export class Store {
     }
     if (!isTranslationTargetLang(this.data.settings.targetLang)) {
       this.data.settings.targetLang = DEFAULT_TARGET_LANG;
+    }
+    if (!isUiLocalePreference(this.data.settings.locale)) {
+      this.data.settings.locale = DEFAULT_UI_LOCALE;
     }
     const missing = this.data.tasks.filter((t) => t.revision > 0 && t.translated === undefined);
     if (missing.length) {

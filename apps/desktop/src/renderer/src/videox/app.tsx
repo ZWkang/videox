@@ -17,6 +17,7 @@ import { lookVars } from "../../../../../../packages/design/src/pages/videox/app
 import { cn } from "../../../../../../packages/design/src/lib/utils";
 import { active as running, notice, poster, send } from "./common";
 import { DownloadsView } from "./downloads";
+import { I18nProvider, useI18n } from "./i18n";
 import { LibraryView, SettingsView } from "./modules";
 import { VideoTheaterView } from "./video-theater";
 
@@ -39,30 +40,16 @@ function playVideo(id: string, position?: number, style?: SubtitleStyle) {
 
 export function VideoXDesktopApp() {
   const [data, setData] = useState<VideoXSnapshot>();
-  const [module, setModule] = useState<Module>("downloads");
-  const [theaterId, setTheaterId] = useState<string | null>(null);
-  const [search, setSearch] = useState<string | null>(null);
-  const [dragging, setDragging] = useState(false);
 
   useEffect(() => {
     const update = (s: VideoXSnapshot) =>
       setData((old) => (old && old.sequence > s.sequence ? old : s));
-    const key = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
-        e.preventDefault();
-        setSearch((cur) => (cur === null ? "" : null));
-      } else if (e.key === "Escape") {
-        setSearch(null);
-      }
-    };
-    window.addEventListener("keydown", key);
     const off = window.videox.onChange(update);
     const errors = window.videox.onError((msg) => notice(msg, "error"));
     void window.videox.snapshot().then(update).catch(notice);
     return () => {
       off();
       errors();
-      window.removeEventListener("keydown", key);
     };
   }, []);
 
@@ -77,25 +64,58 @@ export function VideoXDesktopApp() {
     }
   }, [mode]);
 
+  return (
+    <I18nProvider preference={data?.settings.locale}>
+      <VideoXDesktopShell data={data} mode={mode} />
+    </I18nProvider>
+  );
+}
+
+function VideoXDesktopShell({
+  data,
+  mode,
+}: {
+  data: VideoXSnapshot | undefined;
+  mode: "dark" | "light";
+}) {
+  const { t } = useI18n();
+  const [module, setModule] = useState<Module>("downloads");
+  const [theaterId, setTheaterId] = useState<string | null>(null);
+  const [search, setSearch] = useState<string | null>(null);
+  const [dragging, setDragging] = useState(false);
+
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setSearch((cur) => (cur === null ? "" : null));
+      } else if (e.key === "Escape") {
+        setSearch(null);
+      }
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, []);
+
   if (!data) {
     return (
       <div
         style={lookVars("dark")}
         className="flex h-screen w-screen items-center justify-center bg-(--bg) text-[13px] text-(--fg)/55"
       >
-        正在初始化 VideoX…
+        {t("app.initializing")}
       </div>
     );
   }
 
   const { tasks, settings } = data;
   const queue = tasks.filter(running);
-  const library = tasks.filter((t) => t.meta && t.revision);
+  const library = tasks.filter((item) => item.meta && item.revision);
   const recent = library
-    .filter((t) => t.opened)
+    .filter((item) => item.opened)
     .toSorted((a, b) => (b.opened ?? 0) - (a.opened ?? 0))
     .slice(0, 4);
-  const theaterTask = theaterId ? library.find((t) => t.id === theaterId) : undefined;
+  const theaterTask = theaterId ? library.find((item) => item.id === theaterId) : undefined;
 
   const openTheater = (id: string) => {
     setTheaterId(id);
@@ -108,23 +128,38 @@ export function VideoXDesktopApp() {
   };
 
   const MODULES: readonly { id: Module; label: string; icon: LucideIcon; count?: number }[] = [
-    { id: "downloads", label: "下载", icon: DownloadIcon, count: queue.length || undefined },
-    { id: "library", label: "媒体库", icon: LibraryIcon, count: library.length || undefined },
+    {
+      id: "downloads",
+      label: t("app.nav.downloads"),
+      icon: DownloadIcon,
+      count: queue.length || undefined,
+    },
+    {
+      id: "library",
+      label: t("app.nav.library"),
+      icon: LibraryIcon,
+      count: library.length || undefined,
+    },
   ];
 
   const searchItems = [
     ...MODULES.map((m) => ({
       id: `mod-${m.id}`,
-      group: "界面",
+      group: t("app.search.group.view"),
       label: m.label,
       run: () => switchModule(m.id),
     })),
-    { id: "mod-settings", group: "界面", label: "设置", run: () => switchModule("settings") },
-    ...library.map((t) => ({
-      id: `lib-${t.id}`,
-      group: "打开视频",
-      label: t.title,
-      run: () => openTheater(t.id),
+    {
+      id: "mod-settings",
+      group: t("app.search.group.view"),
+      label: t("app.nav.settings"),
+      run: () => switchModule("settings"),
+    },
+    ...library.map((item) => ({
+      id: `lib-${item.id}`,
+      group: t("app.search.group.openVideo"),
+      label: item.title,
+      run: () => openTheater(item.id),
     })),
   ].filter((item) => !search || item.label.toLowerCase().includes(search.toLowerCase()));
 
@@ -160,7 +195,7 @@ export function VideoXDesktopApp() {
           <p className="min-w-0 truncate text-[12.5px] text-(--fg)/55">
             {theaterTask
               ? theaterTask.title
-              : (MODULES.find((m) => m.id === module)?.label ?? "设置")}
+              : (MODULES.find((m) => m.id === module)?.label ?? t("app.nav.settings"))}
           </p>
 
           <div className="ml-auto flex items-center gap-1.5">
@@ -170,14 +205,14 @@ export function VideoXDesktopApp() {
               className="flex h-[26px] w-[210px] items-center gap-2 rounded-(--r) bg-(--well) px-2.5 text-[12px] text-(--fg)/45 transition-colors hover:text-(--fg)/75"
             >
               <SearchIcon className="size-3.5 shrink-0" />
-              <span className="truncate">搜索项目与功能</span>
+              <span className="truncate">{t("app.search.trigger")}</span>
               <span className="ml-auto flex items-center gap-0.5 font-mono text-[10.5px] opacity-80">
                 <CommandIcon className="size-2.5" />K
               </span>
             </button>
 
             <IconBtn
-              label={mode === "dark" ? "切换到浅色外观" : "切换到深色外观"}
+              label={mode === "dark" ? t("app.theme.toLight") : t("app.theme.toDark")}
               icon={mode === "dark" ? SunIcon : MoonIcon}
               onClick={() =>
                 void send({
@@ -192,7 +227,7 @@ export function VideoXDesktopApp() {
         <div className="flex min-h-0 flex-1">
           {/* Left Navigation Sidebar */}
           <aside className="flex w-[204px] shrink-0 flex-col border-r border-(--hair) bg-(--side) px-2.5 pt-3 pb-2.5">
-            <nav className="flex flex-col gap-0.5" aria-label="主导航">
+            <nav className="flex flex-col gap-0.5" aria-label={t("app.nav.ariaLabel")}>
               {MODULES.map((m) => {
                 const Icon = m.icon;
                 const active = !theaterTask && module === m.id;
@@ -226,7 +261,9 @@ export function VideoXDesktopApp() {
 
             {recent.length > 0 ? (
               <div className="mt-5">
-                <p className="mb-1.5 px-2.5 text-[11px] font-medium text-(--fg)/40">最近播放</p>
+                <p className="mb-1.5 px-2.5 text-[11px] font-medium text-(--fg)/40">
+                  {t("app.nav.recent")}
+                </p>
                 <div className="flex flex-col gap-0.5">
                   {recent.map((p) => {
                     const isCurrent = p.id === theaterTask?.id;
@@ -264,16 +301,19 @@ export function VideoXDesktopApp() {
                   className="rounded-(--r) bg-(--well) px-2.5 py-2 text-left text-[11.5px] text-(--fg)/65 transition-colors hover:bg-(--fg)/[0.07] tabular-nums"
                 >
                   <div className="flex items-center justify-between">
-                    <span>{queue.length} 个任务进行中</span>
+                    <span>{t("app.nav.runningCount", { count: queue.length })}</span>
                     <span className="text-(--accent-text)">
-                      {Math.round(queue.reduce((sum, t) => sum + t.progress, 0) / queue.length)}%
+                      {Math.round(
+                        queue.reduce((sum, task) => sum + task.progress, 0) / queue.length,
+                      )}
+                      %
                     </span>
                   </div>
                   <div className="mt-1.5 h-[3px] overflow-hidden rounded-full bg-(--fg)/10">
                     <div
                       className="h-full rounded-full bg-(--accent) transition-[width] duration-200"
                       style={{
-                        width: `${Math.round(queue.reduce((sum, t) => sum + t.progress, 0) / queue.length)}%`,
+                        width: `${Math.round(queue.reduce((sum, task) => sum + task.progress, 0) / queue.length)}%`,
                       }}
                     />
                   </div>
@@ -299,7 +339,7 @@ export function VideoXDesktopApp() {
                   )}
                   strokeWidth={1.8}
                 />
-                <span>设置</span>
+                <span>{t("app.nav.settings")}</span>
               </button>
             </div>
           </aside>
@@ -353,11 +393,11 @@ export function VideoXDesktopApp() {
                     }
                   }}
                   className="h-full flex-1 bg-transparent text-[13px] outline-none placeholder:text-(--fg)/35"
-                  placeholder="搜索视频项目或切换功能…"
+                  placeholder={t("app.search.placeholder")}
                 />
                 <button
                   type="button"
-                  aria-label="关闭搜索"
+                  aria-label={t("app.search.close")}
                   onClick={() => setSearch(null)}
                   className="flex size-6 items-center justify-center rounded-(--r-sm) text-(--fg)/45 hover:bg-(--fg)/[0.06] hover:text-(--fg)"
                 >
@@ -366,7 +406,9 @@ export function VideoXDesktopApp() {
               </div>
               <div className="max-h-[46vh] overflow-y-auto p-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                 {searchItems.length === 0 ? (
-                  <p className="py-6 text-center text-[12px] text-(--fg)/40">没有匹配结果</p>
+                  <p className="py-6 text-center text-[12px] text-(--fg)/40">
+                    {t("app.search.empty")}
+                  </p>
                 ) : (
                   searchItems.map((item) => (
                     <button
@@ -391,10 +433,8 @@ export function VideoXDesktopApp() {
         {dragging ? (
           <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-xs">
             <div className="rounded-2xl bg-(--menu) px-8 py-6 text-center shadow-2xl ring-2 ring-(--accent)">
-              <p className="text-[15px] font-medium text-(--fg)">松开鼠标即可导入</p>
-              <p className="mt-1 text-[12px] text-(--fg)/55">
-                支持拖入视频（MP4 / MKV / MOV / WebM）或字幕（SRT / VTT）
-              </p>
+              <p className="text-[15px] font-medium text-(--fg)">{t("app.drop.title")}</p>
+              <p className="mt-1 text-[12px] text-(--fg)/55">{t("app.drop.subtitle")}</p>
             </div>
           </div>
         ) : null}
