@@ -394,36 +394,59 @@ export class ControlServer {
       }
     }
 
-    const server = createServer({ allowHalfOpen: true }, (socket) => {
+    let server = createServer({ allowHalfOpen: true }, (socket) => {
       this.handleClientSocket(socket);
     });
 
-    try {
-      await new Promise<void>((resolve, reject) => {
-        const onError = (error: Error): void => {
-          server.off("listening", onListening);
-          reject(error);
-        };
-        const onListening = (): void => {
-          server.off("error", onError);
-          resolve();
-        };
-        server.once("error", onError);
-        server.once("listening", onListening);
-        if (!isPipe && process.platform !== "win32") {
-          const prevUmask = process.umask(0o177);
-          try {
+    const maxAttempts = isPipe ? 4 : 1;
+    let bound = false;
+    let lastListenError: unknown = null;
+    for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+      try {
+        await new Promise<void>((resolve, reject) => {
+          const onError = (error: Error): void => {
+            server.off("listening", onListening);
+            reject(error);
+          };
+          const onListening = (): void => {
+            server.off("error", onError);
+            resolve();
+          };
+          server.once("error", onError);
+          server.once("listening", onListening);
+          if (!isPipe && process.platform !== "win32") {
+            const prevUmask = process.umask(0o177);
+            try {
+              server.listen(socketPath);
+            } finally {
+              process.umask(prevUmask);
+            }
+          } else {
             server.listen(socketPath);
-          } finally {
-            process.umask(prevUmask);
           }
-        } else {
-          server.listen(socketPath);
+        });
+        bound = true;
+        break;
+      } catch (error) {
+        lastListenError = error;
+        server.close();
+        const code = getErrnoCode(error);
+        if (isPipe && attempt < maxAttempts && (code === "EADDRINUSE" || code === "EACCES")) {
+          await new Promise((r) => setTimeout(r, 25));
+          server = createServer({ allowHalfOpen: true }, (socket) => {
+            this.handleClientSocket(socket);
+          });
+          continue;
         }
-      });
-    } catch (error) {
-      server.close();
-      this.log("warn", `control-server failed to listen on ${socketPath}: ${String(error)}`);
+        break;
+      }
+    }
+
+    if (!bound) {
+      this.log(
+        "warn",
+        `control-server failed to listen on ${socketPath}: ${String(lastListenError)}`,
+      );
       return false;
     }
 

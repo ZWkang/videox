@@ -38,6 +38,7 @@ function sendRaw(socketPath: string, payload: string): Promise<string[]> {
     const client = createConnection({ path: socketPath });
     let data = "";
     let settled = false;
+    let closing = false;
     const finish = (): void => {
       if (settled) return;
       settled = true;
@@ -45,8 +46,17 @@ function sendRaw(socketPath: string, payload: string): Promise<string[]> {
         .split("\n")
         .map((line) => line.trim())
         .filter(Boolean);
-      client.destroy();
       resolve(lines);
+    };
+    const closeAndFinish = (): void => {
+      if (settled || closing) return;
+      closing = true;
+      if (client.destroyed) {
+        finish();
+      } else {
+        client.once("close", finish);
+        client.destroy();
+      }
     };
     client.on("connect", () => {
       client.write(payload);
@@ -59,16 +69,16 @@ function sendRaw(socketPath: string, payload: string): Promise<string[]> {
           .map((line) => line.trim())
           .filter(Boolean).length;
         if (count >= expectedLines) {
-          finish();
+          closeAndFinish();
         }
       }
     });
     client.on("error", (err) => {
-      if (settled || (err as NodeJS.ErrnoException).code === "ECONNRESET") return;
+      if (settled || closing || (err as NodeJS.ErrnoException).code === "ECONNRESET") return;
       settled = true;
       reject(err);
     });
-    client.on("end", finish);
+    client.on("end", closeAndFinish);
     client.on("close", finish);
   });
 }
