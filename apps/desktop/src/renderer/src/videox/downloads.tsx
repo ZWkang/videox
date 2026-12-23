@@ -242,157 +242,177 @@ export function DownloadsView({
     }
   }
 
+  const hasText = text.trim().length > 0;
+  const hasAdvancedOpts = opts.cookies || opts.asr !== "off" || Boolean(opts.proxy?.trim());
+
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-(--bg)">
       {/* Focused Hero Download Composer */}
-      <div className="shrink-0 border-b border-(--hair) bg-(--bar)/50 px-6 pt-5 pb-4">
+      <div className="shrink-0 border-b border-(--hair) bg-(--bar)/50 px-6 pt-3.5 pb-2.5">
         <div className="mx-auto max-w-[920px]">
-          <div className="flex h-11 items-center gap-2.5 rounded-2xl bg-(--field) pr-1.5 pl-4 shadow-sm ring-1 ring-(--hair) transition-all focus-within:ring-2 focus-within:ring-(--accent)/70">
-            {probing ? (
-              <Loader2Icon className="size-4 shrink-0 animate-spin text-(--accent-text)" />
-            ) : (
-              <Link2Icon className="size-4 shrink-0 text-(--fg)/40" />
-            )}
-            <input
-              value={text}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  void add();
-                }
-              }}
-              onChange={(e) => {
-                setText(e.target.value);
-                if (!e.target.value.trim()) setProbed(null);
-              }}
-              placeholder="粘贴 YouTube、X (Twitter)、Instagram 等视频链接，回车直接下载…"
-              className="h-full flex-1 bg-transparent text-[13px] text-(--fg) outline-none placeholder:text-(--fg)/35"
-            />
-            {text ? (
-              <IconBtn
-                label="清空"
-                icon={XIcon}
-                onClick={() => {
-                  setText("");
-                  setProbed(null);
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-10 min-w-0 flex-1 items-center gap-2 rounded-[10px] bg-(--field) pr-1 pl-3 ring-1 ring-(--hair) transition-all focus-within:ring-2 focus-within:ring-(--accent)/70">
+              {probing ? (
+                <Loader2Icon className="size-4 shrink-0 animate-spin text-(--accent-text)" />
+              ) : (
+                <Link2Icon className="size-4 shrink-0 text-(--fg)/40" />
+              )}
+              <input
+                value={text}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    void add();
+                  }
                 }}
+                onChange={(e) => {
+                  setText(e.target.value);
+                  if (!e.target.value.trim()) setProbed(null);
+                }}
+                placeholder="粘贴 YouTube、X (Twitter)、Instagram 等视频链接，回车直接下载…"
+                className="h-full flex-1 bg-transparent text-[13px] text-(--fg) outline-none placeholder:text-(--fg)/35"
               />
-            ) : (
-              <IconBtn
-                label="从剪贴板粘贴"
-                icon={ClipboardPasteIcon}
-                onClick={() => void window.videox.pasteClipboard().then(setText).catch(notice)}
-              />
-            )}
-            <Btn primary className="h-8 rounded-xl px-4" onClick={() => void add()}>
-              <DownloadIcon className="size-3.5" />
-              下载
-            </Btn>
+              {hasText ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setText("");
+                    setProbed(null);
+                  }}
+                  className="flex h-7 shrink-0 items-center gap-1 rounded-(--r) px-2 text-[12px] text-(--fg)/55 transition-colors hover:bg-(--btn) hover:text-(--fg)"
+                >
+                  <XIcon className="size-3.5" />
+                  清空
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => void window.videox.pasteClipboard().then(setText).catch(notice)}
+                  className="flex h-7 shrink-0 items-center gap-1 rounded-(--r) px-2 text-[12px] text-(--fg)/55 transition-colors hover:bg-(--btn) hover:text-(--fg)"
+                >
+                  <ClipboardPasteIcon className="size-3.5" />
+                  粘贴
+                </button>
+              )}
+              <span className="h-4 w-px shrink-0 bg-(--hair)" />
+              <Btn
+                primary
+                className={cn(
+                  "h-8 rounded-[7px] px-3.5 transition-opacity",
+                  !hasText && "opacity-45 hover:brightness-100",
+                )}
+                onClick={() => void add()}
+              >
+                <DownloadIcon className="size-3.5" />
+                下载
+              </Btn>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => void send({ type: "importVideo" })}
+              className="flex h-10 shrink-0 items-center gap-1.5 rounded-[10px] bg-(--field) px-3.5 text-[12.5px] font-medium whitespace-nowrap text-(--fg)/90 ring-1 ring-(--hair) transition-colors hover:bg-(--btn-hover)"
+            >
+              <FolderUpIcon className="size-3.5 text-(--fg)/65" />
+              导入本地视频
+            </button>
           </div>
 
-          {/* Inline Compact Options Strip */}
-          <div className="mt-3 flex flex-wrap items-center gap-2 text-[12px]">
-            <div className="flex items-center gap-1.5">
-              <span className="text-[11.5px] text-(--fg)/45">画质</span>
+          {/* Quiet Inline Options Strip */}
+          <div className="mt-2 flex flex-wrap items-center gap-1 text-[12px]">
+            <div className="flex items-center gap-1 pl-0.5">
+              <span className="text-[12px] text-(--fg)/45">画质</span>
               <LabeledSelect
-                className="w-[104px] flex-none"
+                className="h-7 w-auto flex-none bg-transparent px-1.5 font-medium text-(--fg)/90 hover:bg-(--btn) dark:bg-transparent dark:hover:bg-(--btn)"
                 value={opts.quality}
                 options={QUALITY_OPTS}
                 onChange={(quality) => setOpts({ ...opts, quality })}
               />
             </div>
 
-            <div className="flex items-center gap-1.5">
-              <span className="text-[11.5px] text-(--fg)/45">格式</span>
+            <div className="ml-1.5 flex items-center gap-1">
+              <span className="text-[12px] text-(--fg)/45">格式</span>
               <LabeledSelect
-                className="w-[74px] flex-none"
+                className="h-7 w-auto flex-none bg-transparent px-1.5 font-medium text-(--fg)/90 hover:bg-(--btn) dark:bg-transparent dark:hover:bg-(--btn)"
                 value={opts.format}
                 options={FORMAT_OPTS}
                 onChange={(format) => setOpts({ ...opts, format })}
               />
             </div>
 
-            <button
-              type="button"
-              onClick={() => setOpts({ ...opts, autoTranslate: !opts.autoTranslate })}
-              className={cn(
-                "flex h-[26px] items-center gap-1.5 rounded-(--r) px-2.5 text-[11.5px] transition-colors",
-                opts.autoTranslate
-                  ? "bg-(--sel) text-(--fg) ring-1 ring-(--accent)/40"
-                  : "bg-(--btn) text-(--fg)/60 hover:text-(--fg)",
-              )}
-            >
-              <SubtitlesIcon className="size-3" />
-              自动翻译字幕
-            </button>
+            <span className="mx-1.5 h-3 w-px bg-(--hair)" />
+
+            <label className="flex h-7 cursor-pointer items-center gap-2 rounded-(--r) px-2 text-[12px] text-(--fg)/75 transition-colors hover:bg-(--btn) hover:text-(--fg)">
+              <Toggle
+                checked={opts.autoTranslate}
+                onChange={(autoTranslate) => setOpts({ ...opts, autoTranslate })}
+              />
+              <span>自动翻译字幕</span>
+            </label>
+
+            <span className="mx-1.5 h-3 w-px bg-(--hair)" />
 
             <button
               type="button"
               onClick={() => setShowMoreOpts((v) => !v)}
               className={cn(
-                "flex h-[26px] items-center gap-1.5 rounded-(--r) px-2.5 text-[11.5px] transition-colors",
-                showMoreOpts || opts.cookies || opts.asr !== "off" || Boolean(opts.proxy?.trim())
-                  ? "bg-(--sel) text-(--fg)"
-                  : "bg-(--btn) text-(--fg)/60 hover:text-(--fg)",
+                "flex h-7 items-center gap-1.5 rounded-(--r) px-2 text-[12px] transition-colors",
+                showMoreOpts
+                  ? "bg-(--btn) text-(--fg)"
+                  : "text-(--fg)/60 hover:bg-(--btn) hover:text-(--fg)",
               )}
             >
-              <SlidersHorizontalIcon className="size-3" />
+              <SlidersHorizontalIcon className="size-3.5" />
               更多选项
+              {hasAdvancedOpts ? <span className="size-1.5 rounded-full bg-(--accent)" /> : null}
             </button>
-
-            <div className="ml-auto flex items-center gap-1.5">
-              <Btn onClick={() => void send({ type: "importVideo" })}>
-                <FolderUpIcon className="size-3.5" />
-                导入本地视频
-              </Btn>
-            </div>
           </div>
 
-          <p className="mt-2 text-[11px] text-(--fg)/40">
-            支持 YouTube、X (Twitter)、Instagram、B 站等常见视频站 · Ins /
-            受限内容建议在「更多选项」开启浏览器 Cookies，无法直连时可填写代理地址
-          </p>
-
           {showMoreOpts ? (
-            <div className="mt-2.5 flex flex-wrap items-center gap-x-5 gap-y-2 rounded-xl bg-(--well) px-3.5 py-2.5 ring-1 ring-(--hair)">
-              <label className="flex items-center gap-2 text-[12px] text-(--fg)/75">
-                <Toggle
-                  checked={opts.cookies}
-                  onChange={(cookies) => setOpts({ ...opts, cookies })}
-                />
-                <span>读取浏览器 Cookies</span>
-              </label>
-              {opts.cookies ? (
-                <LabeledSelect
-                  className="w-[100px] flex-none"
-                  value={opts.browser}
-                  options={BROWSER_OPTS}
-                  onChange={(browser) => setOpts({ ...opts, browser })}
-                />
-              ) : null}
-              <div className="flex items-center gap-2 text-[12px] text-(--fg)/75">
-                <span className="text-(--fg)/50">本地语音识别</span>
-                <LabeledSelect
-                  className="w-[116px] flex-none"
-                  value={opts.asr}
-                  options={ASR_OPTS}
-                  onChange={(asr) => setOpts({ ...opts, asr })}
-                />
+            <div className="mt-2 rounded-xl bg-(--well) px-3.5 py-2.5 ring-1 ring-(--hair)">
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+                <label className="flex items-center gap-2 text-[12px] text-(--fg)/75">
+                  <Toggle
+                    checked={opts.cookies}
+                    onChange={(cookies) => setOpts({ ...opts, cookies })}
+                  />
+                  <span>读取浏览器 Cookies</span>
+                </label>
+                {opts.cookies ? (
+                  <LabeledSelect
+                    className="w-[100px] flex-none"
+                    value={opts.browser}
+                    options={BROWSER_OPTS}
+                    onChange={(browser) => setOpts({ ...opts, browser })}
+                  />
+                ) : null}
+                <div className="flex items-center gap-2 text-[12px] text-(--fg)/75">
+                  <span className="text-(--fg)/50">本地语音识别</span>
+                  <LabeledSelect
+                    className="w-[116px] flex-none"
+                    value={opts.asr}
+                    options={ASR_OPTS}
+                    onChange={(asr) => setOpts({ ...opts, asr })}
+                  />
+                </div>
+                <div className="flex items-center gap-2 text-[12px] text-(--fg)/75">
+                  <span className="text-(--fg)/50">代理</span>
+                  <input
+                    value={opts.proxy ?? ""}
+                    onChange={(e) => setOpts({ ...opts, proxy: e.target.value })}
+                    placeholder="http://127.0.0.1:7890"
+                    className={cn(inputCls, "w-[180px] font-mono")}
+                  />
+                </div>
+                {opts.browser === "arc" && opts.cookies && !capabilities["yt-dlp"].arc ? (
+                  <span className="text-[11px] text-(--warn)">
+                    当前 yt-dlp 不支持 Arc Cookies，建议改用 Chrome 或 Safari
+                  </span>
+                ) : null}
               </div>
-              <div className="flex items-center gap-2 text-[12px] text-(--fg)/75">
-                <span className="text-(--fg)/50">代理</span>
-                <input
-                  value={opts.proxy ?? ""}
-                  onChange={(e) => setOpts({ ...opts, proxy: e.target.value })}
-                  placeholder="http://127.0.0.1:7890"
-                  className={cn(inputCls, "w-[180px] font-mono")}
-                />
-              </div>
-              {opts.browser === "arc" && opts.cookies && !capabilities["yt-dlp"].arc ? (
-                <span className="text-[11px] text-(--warn)">
-                  当前 yt-dlp 不支持 Arc Cookies，建议改用 Chrome 或 Safari
-                </span>
-              ) : null}
+              <p className="mt-2 text-[11px] text-(--fg)/45">
+                Ins / 受限内容建议开启浏览器 Cookies，无法直连时可填写代理地址
+              </p>
             </div>
           ) : null}
 
