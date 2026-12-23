@@ -1,8 +1,9 @@
 import { execFile } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { chmod, copyFile, cp, mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { deflateSync } from "node:zlib";
 
@@ -14,7 +15,6 @@ const DESKTOP_OUT_DIR = join(DESKTOP_DIR, "out");
 const DESKTOP_HELPER_BINARY = join(DESKTOP_DIR, "resources", "bin", "snap-helper");
 const DIST_DIR = join(DESKTOP_DIR, "dist");
 const TARGET_APP_DIR = join(DIST_DIR, "snap.app");
-const SOURCE_ELECTRON_APP = join(DESKTOP_DIR, "node_modules", "electron", "dist", "Electron.app");
 
 const BUNDLE_ID = "com.snap.desktop";
 const APP_NAME = "snap";
@@ -408,13 +408,44 @@ export async function applySnapUrlTypesToPlist(
   ]);
 }
 
+function resolveElectronPackageDir(): string {
+  try {
+    const req = createRequire(join(DESKTOP_DIR, "package.json"));
+    return dirname(req.resolve("electron/package.json"));
+  } catch {
+    return join(DESKTOP_DIR, "node_modules", "electron");
+  }
+}
+
+async function ensureMacElectronApp(): Promise<string> {
+  const electronPkgDir = resolveElectronPackageDir();
+  const electronAppPath = join(electronPkgDir, "dist", "Electron.app");
+  if (!existsSync(electronAppPath)) {
+    const installScript = join(electronPkgDir, "install.js");
+    if (existsSync(installScript)) {
+      console.log(`[package-mac] Electron.app missing; downloading via ${installScript}...`);
+      await execFileAsync(process.execPath, [installScript], {
+        cwd: electronPkgDir,
+        env: {
+          ...process.env,
+          ELECTRON_INSTALL_PLATFORM: "darwin",
+          ELECTRON_INSTALL_ARCH: process.arch,
+        },
+        maxBuffer: 16 * 1024 * 1024,
+      });
+    }
+  }
+  if (!existsSync(electronAppPath)) {
+    throw new Error(`Electron.app not found at ${electronAppPath}`);
+  }
+  return electronAppPath;
+}
+
 async function main(): Promise<void> {
   if (process.platform !== "darwin") {
     throw new Error("scripts/package-mac-app.ts only supports macOS.");
   }
-  if (!existsSync(SOURCE_ELECTRON_APP)) {
-    throw new Error(`Electron.app not found at ${SOURCE_ELECTRON_APP}`);
-  }
+  const sourceElectronApp = await ensureMacElectronApp();
   if (!existsSync(join(DESKTOP_OUT_DIR, "main", "index.js"))) {
     throw new Error("Built desktop output not found. Run `bun run desktop:build` first.");
   }
@@ -426,7 +457,7 @@ async function main(): Promise<void> {
 
   try {
     // Use native `cp -R` to preserve macOS Framework symlinks cleanly
-    await execFileAsync("/bin/cp", ["-R", SOURCE_ELECTRON_APP, stagedAppDir]);
+    await execFileAsync("/bin/cp", ["-R", sourceElectronApp, stagedAppDir]);
 
     const contentsDir = join(stagedAppDir, "Contents");
     const macOsDir = join(contentsDir, "MacOS");
