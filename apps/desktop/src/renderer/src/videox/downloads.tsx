@@ -682,21 +682,21 @@ export function DownloadsView({
 
                       {!isRunning ? (
                         confirming ? (
-                          <div className="flex items-center gap-1.5 rounded-(--r) bg-(--danger)/12 px-2 py-1 text-[11px]">
+                          <div className="flex items-center gap-1">
                             <button
                               type="button"
                               onClick={() => {
                                 setConfirmDeleteId(null);
                                 void send({ type: "delete", id: t.id }, "已移除任务");
                               }}
-                              className="font-medium text-(--danger) hover:underline"
+                              className="vx-press flex h-7 items-center rounded-(--r) bg-[#D13A30] px-2.5 text-[12px] font-medium whitespace-nowrap text-white shadow-[0_1px_1.5px_rgba(209,58,48,0.2)] transition-colors hover:bg-[#BC3229] dark:bg-[#DC443A] dark:hover:bg-[#E65248]"
                             >
                               确认移除
                             </button>
                             <button
                               type="button"
                               onClick={() => setConfirmDeleteId(null)}
-                              className="text-(--fg)/50 hover:text-(--fg)"
+                              className="vx-press flex h-7 items-center rounded-(--r) bg-(--btn) px-2.5 text-[12px] font-medium whitespace-nowrap text-(--fg)/75 transition-colors hover:bg-(--btn-hover) hover:text-(--fg)"
                             >
                               取消
                             </button>

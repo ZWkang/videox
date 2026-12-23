@@ -193,34 +193,50 @@ export function LibraryView({
                       </p>
                     </button>
 
-                    <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
-                      <IconBtn
-                        icon={ExternalLinkIcon}
-                        label="弹出独立窗口播放"
-                        onClick={() => onPlay(t.id)}
-                      />
-                      <IconBtn
-                        icon={FolderOpenIcon}
-                        label="在访达中显示"
-                        onClick={() => void send({ type: "revealInFinder", id: t.id })}
-                      />
+                    <div
+                      className={cn(
+                        "flex shrink-0 items-center gap-1 transition-opacity",
+                        confirming ? "opacity-100" : "opacity-0 group-hover:opacity-100",
+                      )}
+                    >
                       {confirming ? (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setConfirmDelId(null);
-                            void send({ type: "delete", id: t.id }, "已从媒体库移除");
-                          }}
-                          className="rounded-(--r-sm) bg-(--danger)/15 px-1.5 py-1 text-[11px] font-medium text-(--danger)"
-                        >
-                          确认
-                        </button>
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setConfirmDelId(null);
+                              void send({ type: "delete", id: t.id }, "已从媒体库移除");
+                            }}
+                            className="vx-press flex h-7 items-center rounded-(--r) bg-[#D13A30] px-2.5 text-[12px] font-medium whitespace-nowrap text-white shadow-[0_1px_1.5px_rgba(209,58,48,0.2)] transition-colors hover:bg-[#BC3229] dark:bg-[#DC443A] dark:hover:bg-[#E65248]"
+                          >
+                            移除
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDelId(null)}
+                            className="vx-press flex h-7 items-center rounded-(--r) bg-(--btn) px-2 text-[12px] font-medium whitespace-nowrap text-(--fg)/75 transition-colors hover:bg-(--btn-hover) hover:text-(--fg)"
+                          >
+                            取消
+                          </button>
+                        </>
                       ) : (
-                        <IconBtn
-                          icon={Trash2Icon}
-                          label="从媒体库移除"
-                          onClick={() => setConfirmDelId(t.id)}
-                        />
+                        <>
+                          <IconBtn
+                            icon={ExternalLinkIcon}
+                            label="弹出独立窗口播放"
+                            onClick={() => onPlay(t.id)}
+                          />
+                          <IconBtn
+                            icon={FolderOpenIcon}
+                            label="在访达中显示"
+                            onClick={() => void send({ type: "revealInFinder", id: t.id })}
+                          />
+                          <IconBtn
+                            icon={Trash2Icon}
+                            label="从媒体库移除"
+                            onClick={() => setConfirmDelId(t.id)}
+                          />
+                        </>
                       )}
                     </div>
                   </div>
