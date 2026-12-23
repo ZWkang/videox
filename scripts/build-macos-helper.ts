@@ -21,7 +21,7 @@ async function runSwift(args: readonly string[]): Promise<string> {
   return stdout.trim();
 }
 
-export async function buildMacOsHelper(): Promise<string> {
+export async function buildMacOsHelper(): Promise<string | null> {
   if (process.platform !== "darwin") {
     throw new Error(
       `SnapHelper can only be built on macOS (current platform: ${process.platform})`,
@@ -29,7 +29,10 @@ export async function buildMacOsHelper(): Promise<string> {
   }
 
   if (!existsSync(join(PACKAGE_DIR, "Package.swift"))) {
-    throw new Error(`Swift package manifest not found at ${PACKAGE_DIR}`);
+    console.log(
+      "[helper:build] Native SnapHelper package not present; skipping optional helper build.",
+    );
+    return null;
   }
 
   console.log("[helper:build] Building SnapHelper (release)...");

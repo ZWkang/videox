@@ -418,9 +418,7 @@ async function main(): Promise<void> {
   if (!existsSync(join(DESKTOP_OUT_DIR, "main", "index.js"))) {
     throw new Error("Built desktop output not found. Run `bun run desktop:build` first.");
   }
-  if (!existsSync(DESKTOP_HELPER_BINARY)) {
-    throw new Error("Built snap-helper binary not found. Run `bun run helper:build` first.");
-  }
+  const hasNativeHelper = existsSync(DESKTOP_HELPER_BINARY);
 
   await mkdir(DIST_DIR, { recursive: true });
   const stagedAppDir = `${TARGET_APP_DIR}.tmp-${process.pid}`;
@@ -440,10 +438,13 @@ async function main(): Promise<void> {
     await rm(join(resourcesDir, "default_app.asar"), { force: true });
     await rm(join(resourcesDir, "electron.icns"), { force: true });
 
-    await mkdir(helpersDir, { recursive: true });
-    const targetHelperBinary = join(helpersDir, "snap-helper");
-    await copyFile(DESKTOP_HELPER_BINARY, targetHelperBinary);
-    await chmod(targetHelperBinary, 0o755);
+    let targetHelperBinary: string | null = null;
+    if (hasNativeHelper) {
+      await mkdir(helpersDir, { recursive: true });
+      targetHelperBinary = join(helpersDir, "snap-helper");
+      await copyFile(DESKTOP_HELPER_BINARY, targetHelperBinary);
+      await chmod(targetHelperBinary, 0o755);
+    }
 
     await mkdir(appResourcesDir, { recursive: true });
     await cp(DESKTOP_OUT_DIR, join(appResourcesDir, "out"), { recursive: true });
@@ -488,7 +489,7 @@ async function main(): Promise<void> {
 
     const signing = await resolveCodeSigningIdentity();
 
-    // Sign nested frameworks first, bind snap-helper with its own identifier, then seal outer snap.app with stable bundle ID
+    // Sign nested frameworks first, optionally bind snap-helper, then seal outer app bundle
     await execFileAsync("/usr/bin/codesign", [
       "--force",
       "--deep",
@@ -496,14 +497,16 @@ async function main(): Promise<void> {
       signing.signArg,
       stagedAppDir,
     ]);
-    await execFileAsync("/usr/bin/codesign", [
-      "--force",
-      "--sign",
-      signing.signArg,
-      "--identifier",
-      `${BUNDLE_ID}.helper`,
-      targetHelperBinary,
-    ]);
+    if (targetHelperBinary) {
+      await execFileAsync("/usr/bin/codesign", [
+        "--force",
+        "--sign",
+        signing.signArg,
+        "--identifier",
+        `${BUNDLE_ID}.helper`,
+        targetHelperBinary,
+      ]);
+    }
     await execFileAsync("/usr/bin/codesign", [
       "--force",
       "--sign",

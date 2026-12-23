@@ -1,23 +1,82 @@
 @import "tailwindcss";
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/jetbrains-mono";
 
 :root {
-  --bg: #111216;
-  --panel: #17181d;
-  --elevated: #1d1f26;
-  --hair: rgba(255, 255, 255, 0.08);
-  --fg: #f0f1f4;
-  --muted: rgba(240, 241, 244, 0.62);
-  --accent: #7cc4ff;
-  --accent-strong: #4a90d9;
-  --primary-fg: #071829;
-  --ok: #6ad39b;
-  --warn: #f2b45a;
+  --font-sans:
+    "Geist Variable", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB",
+    "Microsoft YaHei", sans-serif;
+  --font-mono:
+    "JetBrains Mono Variable", ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
+  --font-serif:
+    "New York", "Songti SC", "STSong", "Noto Serif CJK SC", Georgia, "Times New Roman", serif;
+
+  /* transitions.dev motion tokens */
+  --duration-stagger: 40ms;
+  --duration-quick: 150ms;
+  --duration-fast: 250ms;
+  --duration-very-slow: 500ms;
+  --ease-smooth-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --distance-micro: 4px;
+  --distance-base: 8px;
 }
 
+html,
 body {
-  font-family:
-    "SF Pro Display", "SF Pro Text", -apple-system, BlinkMacSystemFont, "PingFang SC",
-    "Microsoft YaHei", sans-serif;
-  background-color: var(--bg);
-  color: var(--fg);
+  font-family: var(--font-sans);
+  margin: 0;
+  background-color: #0f1116;
+  overflow-x: clip;
+  -webkit-font-smoothing: antialiased;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
+}
+
+.font-editorial {
+  font-family: var(--font-serif);
+}
+
+.font-code {
+  font-family: var(--font-mono);
+}
+
+@keyframes vx-enter {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, var(--distance-base), 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.animate-vx-enter {
+  animation: vx-enter var(--duration-very-slow) var(--ease-smooth-out) both;
+}
+
+@keyframes vx-caption-swap {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, var(--distance-micro), 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.animate-vx-caption {
+  animation: vx-caption-swap var(--duration-quick) var(--ease-smooth-out) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-vx-enter,
+  .animate-vx-caption {
+    animation: none;
+  }
 }
