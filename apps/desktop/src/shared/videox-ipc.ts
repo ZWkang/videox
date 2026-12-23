@@ -67,10 +67,12 @@ export type VideoXCommand =
       type:
         | "refresh"
         | "chooseDownloadDir"
+        | "openDownloadDir"
         | "importVideo"
         | "testConnection"
         | "installMlxWhisper";
     }
+  | { type: "cleanup"; scope: "failed" | "posters" | "missing" }
   | { type: "importFiles"; paths: string[]; taskId?: string }
   | { type: "savePreset"; name: string; style: SubtitleStyle }
   | { type: "deletePreset"; id: string }
@@ -82,9 +84,10 @@ export type VideoXCommand =
   | { type: "terms"; terms: GlossaryTerm[] }
   | { type: "retry"; id: string; options: DownloadOptions }
   | {
-      type: "pause" | "cancel" | "delete" | "open" | "revealInFinder" | "importSubs" | "summarize";
+      type: "pause" | "cancel" | "open" | "revealInFinder" | "importSubs" | "summarize";
       id: string;
     }
+  | { type: "delete"; id: string; deleteFiles?: boolean }
   | { type: "resegment"; id: string; revision: number }
   | { type: "mergeCues"; id: string; ids: number[]; revision: number }
   | { type: "splitCue"; id: string; cueId: number; splitAt?: number; revision: number }

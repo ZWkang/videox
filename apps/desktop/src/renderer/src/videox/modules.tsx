@@ -462,12 +462,33 @@ function ModelsSection({ value }: { value: VideoXSettings }) {
   );
 }
 
-const SETTINGS_TABS = ["通用", "下载", "翻译引擎", "导出", "本地工具"] as const;
+const SETTINGS_TABS = ["通用", "下载", "翻译引擎", "导出", "存储与清理", "本地工具"] as const;
+
+function formatDiskBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return "0 MB";
+  if (bytes >= 1073741824) return `${(bytes / 1073741824).toFixed(2)} GB`;
+  return `${(bytes / 1048576).toFixed(1)} MB`;
+}
 
 export function SettingsView({ data }: { data: VideoXSnapshot }) {
-  const { settings: s, capabilities: c } = data;
-  const [tab, setTab] = useState<(typeof SETTINGS_TABS)[number]>("翻译引擎");
+  const { settings: s, capabilities: c, tasks } = data;
+  const [tab, setTab] = useState<(typeof SETTINGS_TABS)[number]>("下载");
   const [installingAsr, setInstallingAsr] = useState(false);
+  const [cleaning, setCleaning] = useState<string | null>(null);
+
+  const totalVideoBytes = tasks.reduce((sum, t) => sum + (t.meta?.size ?? 0), 0);
+  const completedCount = tasks.filter((t) => Boolean(t.meta && t.revision)).length;
+  const failedCount = tasks.filter((t) => t.state === "error" || t.state === "cancelled").length;
+
+  async function runCleanup(scope: "failed" | "posters" | "missing") {
+    if (cleaning) return;
+    setCleaning(scope);
+    try {
+      await send({ type: "cleanup", scope });
+    } finally {
+      setCleaning(null);
+    }
+  }
 
   return (
     <div className="flex min-h-0 flex-1">
@@ -563,6 +584,87 @@ export function SettingsView({ data }: { data: VideoXSnapshot }) {
                 ))}
               </div>
             </Group>
+          ) : null}
+
+          {tab === "存储与清理" ? (
+            <>
+              <Group
+                title="本地存储概览"
+                action={
+                  <Btn onClick={() => void send({ type: "openDownloadDir" })}>
+                    <FolderOpenIcon className="size-3.5" />
+                    打开下载目录
+                  </Btn>
+                }
+              >
+                <div className="grid grid-cols-3 gap-2.5">
+                  <div className="rounded-(--r) bg-(--well) px-3 py-2.5">
+                    <p className="text-[11px] text-(--fg)/45">已收录视频</p>
+                    <p className="mt-1 text-[15px] font-semibold text-(--fg) tabular-nums">
+                      {completedCount} 个
+                    </p>
+                  </div>
+                  <div className="rounded-(--r) bg-(--well) px-3 py-2.5">
+                    <p className="text-[11px] text-(--fg)/45">视频占用空间</p>
+                    <p className="mt-1 text-[15px] font-semibold text-(--fg) tabular-nums">
+                      {formatDiskBytes(totalVideoBytes)}
+                    </p>
+                  </div>
+                  <div className="rounded-(--r) bg-(--well) px-3 py-2.5">
+                    <p className="text-[11px] text-(--fg)/45">失败 / 已取消</p>
+                    <p className="mt-1 text-[15px] font-semibold text-(--fg) tabular-nums">
+                      {failedCount} 条
+                    </p>
+                  </div>
+                </div>
+                <p
+                  className="mt-2.5 truncate font-mono text-[11px] text-(--fg)/40"
+                  title={s.downloadDir}
+                >
+                  目录：{s.downloadDir}
+                </p>
+              </Group>
+
+              <Group title="安全清理">
+                <div className="divide-y divide-(--hair)">
+                  <div className="flex items-center justify-between gap-4 py-2.5">
+                    <div className="min-w-0">
+                      <p className="text-[12.5px] font-medium text-(--fg)">清理失败与已取消任务</p>
+                      <p className="mt-0.5 text-[11px] text-(--fg)/45">
+                        移除下载队列中的失败或已取消记录（不删除任何本地视频）
+                      </p>
+                    </div>
+                    <Btn onClick={() => void runCleanup("failed")}>
+                      {cleaning === "failed" ? "清理中…" : `清理 (${failedCount})`}
+                    </Btn>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-4 py-2.5">
+                    <div className="min-w-0">
+                      <p className="text-[12.5px] font-medium text-(--fg)">清理封面缩略图缓存</p>
+                      <p className="mt-0.5 text-[11px] text-(--fg)/45">
+                        释放本地缓存的视频封面图，浏览媒体库时会自动重新生成
+                      </p>
+                    </div>
+                    <Btn onClick={() => void runCleanup("posters")}>
+                      {cleaning === "posters" ? "清理中…" : "清空缓存"}
+                    </Btn>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-4 py-2.5">
+                    <div className="min-w-0">
+                      <p className="text-[12.5px] font-medium text-(--fg)">清理失效媒体记录</p>
+                      <p className="mt-0.5 text-[11px] text-(--fg)/45">
+                        自动检测并移除本地文件已被移动或手动删除的媒体库条目
+                      </p>
+                    </div>
+                    <Btn onClick={() => void runCleanup("missing")}>
+                      {cleaning === "missing" ? "扫描中…" : "扫描清理"}
+                    </Btn>
+                  </div>
+                </div>
+              </Group>
+            </>
           ) : null}
 
           {tab === "本地工具" ? (

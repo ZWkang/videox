@@ -1,9 +1,11 @@
 import {
   ArrowLeftIcon,
+  CopyIcon,
   DownloadIcon,
   ExternalLinkIcon,
   FileUpIcon,
   FolderOpenIcon,
+  InfoIcon,
   LanguagesIcon,
   Loader2Icon,
   LocateFixedIcon,
@@ -17,6 +19,7 @@ import {
   SkipForwardIcon,
   SparklesIcon,
   SubtitlesIcon,
+  Trash2Icon,
   Volume2Icon,
   VolumeXIcon,
 } from "lucide-react";
@@ -36,6 +39,7 @@ import {
   Field,
   Group,
   IconBtn,
+  KeyValue,
   Radio,
   Range,
   Seg,
@@ -54,9 +58,23 @@ import {
 } from "./common";
 import { SubtitleOverlay, useContainerSize } from "./subtitle-overlay";
 
-type PanelTab = "字幕" | "样式与导出";
+type PanelTab = "字幕" | "样式与导出" | "信息";
 type Display = SubtitleStyle["display"];
 type Backdrop = SubtitleStyle["backdrop"];
+
+function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return "—";
+  if (bytes >= 1073741824) return `${(bytes / 1073741824).toFixed(2)} GB`;
+  if (bytes >= 1048576) return `${(bytes / 1048576).toFixed(1)} MB`;
+  return `${Math.round(bytes / 1024)} KB`;
+}
+
+function copyText(value: string, label: string) {
+  void navigator.clipboard
+    .writeText(value)
+    .then(() => notice(`已复制${label}`, "success"))
+    .catch(notice);
+}
 
 const DRAWER_EXPORTS = EXPORT_META.filter((item) => item.id !== "md");
 const COLORS = ["#FFFFFF", "#FFE89A", "#BDE3FF"] as const;
@@ -96,6 +114,7 @@ export function VideoTheaterView({
   const [style, setStyle] = useState<SubtitleStyle>(defaultStyle);
   const [subtitleHidden, setSubtitleHidden] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [confirmTrash, setConfirmTrash] = useState(false);
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
@@ -339,13 +358,26 @@ export function VideoTheaterView({
             弹出窗口
           </Btn>
           <IconBtn
+            icon={InfoIcon}
+            label="视频元信息"
+            active={panelOpen && tab === "信息"}
+            onClick={() => {
+              if (panelOpen && tab === "信息") {
+                setPanelOpen(false);
+              } else {
+                setTab("信息");
+                setPanelOpen(true);
+              }
+            }}
+          />
+          <IconBtn
             icon={FolderOpenIcon}
             label="在访达中显示"
             onClick={() => void send({ type: "revealInFinder", id: task.id })}
           />
           <IconBtn
             icon={panelOpen ? PanelRightCloseIcon : PanelRightOpenIcon}
-            label={panelOpen ? "收起字幕侧栏" : "展开字幕侧栏"}
+            label={panelOpen ? "收起右侧栏" : "展开右侧栏"}
             active={panelOpen}
             onClick={() => setPanelOpen((v) => !v)}
           />
@@ -553,19 +585,52 @@ export function VideoTheaterView({
         {/* Collapsible Right Subtitle & Style Panel */}
         {panelOpen ? (
           <aside className="flex w-[356px] shrink-0 flex-col border-l border-(--hair) bg-(--panel)">
-            <div className="flex shrink-0 items-center justify-between gap-2 border-b border-(--hair) px-3.5 py-2.5">
-              <div className="w-[176px]">
-                <Seg full value={tab} options={["字幕", "样式与导出"] as const} onChange={setTab} />
-              </div>
+            <div className="flex shrink-0 flex-col gap-2 border-b border-(--hair) px-3.5 py-2.5">
+              <Seg
+                full
+                value={tab}
+                options={["字幕", "样式与导出", "信息"] as const}
+                onChange={setTab}
+              />
               {tab === "字幕" ? (
-                <div className="flex items-center gap-1">
-                  {isBusy ? (
-                    <Btn onClick={() => void send({ type: "cancel", id: task.id })}>
-                      <Loader2Icon className="size-3.5 animate-spin" />
-                      取消
-                    </Btn>
-                  ) : (
-                    <>
+                isBusy ? (
+                  <div className="flex flex-col gap-1.5 rounded-lg bg-(--sel-weak) px-3 py-2 ring-1 ring-(--accent)/25">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex min-w-0 items-center gap-2 text-[12px] font-medium text-(--accent-text)">
+                        <Loader2Icon className="size-3.5 shrink-0 animate-spin" />
+                        <span className="truncate tabular-nums">
+                          {task.state === "extracting_subs"
+                            ? "正在识别字幕…"
+                            : task.state === "translating"
+                              ? `正在翻译 ${task.translated ?? 0}/${task.count} · ${task.progress.toFixed(0)}%`
+                              : "处理中…"}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void send({ type: "cancel", id: task.id })}
+                        className="shrink-0 rounded-md px-2 py-0.5 text-[11.5px] text-(--fg)/60 transition-colors hover:bg-(--fg)/[0.07] hover:text-(--fg)"
+                      >
+                        取消
+                      </button>
+                    </div>
+                    {task.state === "translating" ? (
+                      <div className="h-[3px] w-full overflow-hidden rounded-full bg-(--accent)/15">
+                        <div
+                          className="h-full rounded-full bg-(--accent) transition-[width] duration-200"
+                          style={{ width: `${Math.min(100, Math.max(2, task.progress))}%` }}
+                        />
+                      </div>
+                    ) : null}
+                  </div>
+                ) : (
+                  <div className="flex items-center justify-between gap-1.5">
+                    <span className="text-[11.5px] text-(--fg)/45 tabular-nums">
+                      {cues.length > 0
+                        ? `共 ${cues.length} 句${translatedCount > 0 ? ` · 已译 ${translatedCount}` : ""}`
+                        : "暂无字幕"}
+                    </span>
+                    <div className="flex items-center gap-1">
                       {cues.length > 0 ? (
                         <Btn primary onClick={() => void send({ type: "translate", id: task.id })}>
                           <LanguagesIcon className="size-3.5" />
@@ -591,24 +656,11 @@ export function VideoTheaterView({
                         label="导入 SRT / VTT"
                         onClick={() => void send({ type: "importSubs", id: task.id }, "已导入字幕")}
                       />
-                    </>
-                  )}
-                </div>
+                    </div>
+                  </div>
+                )
               ) : null}
             </div>
-
-            {isBusy ? (
-              <div className="flex shrink-0 items-center gap-2 border-b border-(--hair) bg-(--well) px-3.5 py-2 text-[12px] text-(--accent-text)">
-                <Loader2Icon className="size-3.5 shrink-0 animate-spin" />
-                <span className="truncate">
-                  {task.state === "extracting_subs"
-                    ? "正在生成/提取字幕…"
-                    : task.state === "translating"
-                      ? `正在翻译 ${task.translated ?? 0}/${task.count} (${task.progress.toFixed(0)}%)`
-                      : "任务处理中…"}
-                </span>
-              </div>
-            ) : null}
 
             {tab === "字幕" ? (
               <div className="relative flex min-h-0 flex-1 flex-col">
@@ -632,17 +684,15 @@ export function VideoTheaterView({
                         if (activeCueId !== null) scrollToCue(activeCueId, "smooth");
                       }}
                     />
-                    {hasAsr ? (
+                    {hasAsr && !isBusy ? (
                       <Btn
-                        className={isBusy ? "pointer-events-none opacity-50" : undefined}
-                        onClick={() => {
-                          if (isBusy) return;
+                        onClick={() =>
                           void send({
                             type: "generateSubs",
                             id: task.id,
                             autoTranslate: settings.autoTranslate,
-                          });
-                        }}
+                          })
+                        }
                       >
                         重识别
                       </Btn>
@@ -824,7 +874,7 @@ export function VideoTheaterView({
                   </button>
                 ) : null}
               </div>
-            ) : (
+            ) : tab === "样式与导出" ? (
               <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                 <Group title="字幕样式">
                   <div className="mb-2.5 flex flex-wrap gap-1.5">
@@ -970,6 +1020,102 @@ export function VideoTheaterView({
                           ? "正在导出…"
                           : "导出文件"}
                     </Btn>
+                  </div>
+                </Group>
+              </div>
+            ) : (
+              <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                <Group title="媒体信息">
+                  <KeyValue
+                    rows={[
+                      ["分辨率", task.meta ? `${task.meta.width} × ${task.meta.height}` : "—"],
+                      ["帧率", task.meta?.fps ? `${Number(task.meta.fps.toFixed(2))} fps` : "—"],
+                      ["时长", task.meta ? durationShort(task.meta.duration) : "—"],
+                      ["视频编码", task.meta?.codec ? task.meta.codec.toUpperCase() : "—"],
+                      ["文件大小", task.meta ? formatBytes(task.meta.size) : "—"],
+                      ["音频轨", task.meta ? (task.meta.audio ? "有音频" : "无音频") : "—"],
+                      [
+                        "字幕状态",
+                        cues.length > 0
+                          ? `共 ${cues.length} 句${translatedCount > 0 ? ` · 已译 ${translatedCount} 句` : ""}`
+                          : "暂无字幕",
+                      ],
+                    ]}
+                  />
+                </Group>
+
+                <Group title="来源与文件">
+                  <div className="flex flex-col gap-3 text-[12px]">
+                    {task.url ? (
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[11.5px] text-(--fg)/50">来源链接</span>
+                          <IconBtn
+                            icon={CopyIcon}
+                            label="复制来源链接"
+                            onClick={() => copyText(task.url, "来源链接")}
+                          />
+                        </div>
+                        <p className="rounded-lg bg-(--well) px-2.5 py-2 font-mono text-[11px] leading-relaxed text-(--fg)/75 break-all select-text">
+                          {task.url}
+                        </p>
+                      </div>
+                    ) : null}
+
+                    {task.file ? (
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[11.5px] text-(--fg)/50">本地路径</span>
+                          <div className="flex items-center gap-0.5">
+                            <IconBtn
+                              icon={CopyIcon}
+                              label="复制文件路径"
+                              onClick={() => copyText(task.file!, "文件路径")}
+                            />
+                            <IconBtn
+                              icon={FolderOpenIcon}
+                              label="在访达中显示"
+                              onClick={() => void send({ type: "revealInFinder", id: task.id })}
+                            />
+                          </div>
+                        </div>
+                        <p className="rounded-lg bg-(--well) px-2.5 py-2 font-mono text-[11px] leading-relaxed text-(--fg)/75 break-all select-text">
+                          {task.file}
+                        </p>
+                      </div>
+                    ) : null}
+
+                    <div className="mt-1 flex items-center justify-between gap-2 border-t border-(--hair) pt-3">
+                      <span className="text-[11.5px] text-(--fg)/45">
+                        {task.url ? "移除记录并把下载目录移至废纸篓" : "仅从媒体库移除记录"}
+                      </span>
+                      {confirmTrash ? (
+                        <div className="flex items-center gap-1.5">
+                          <Btn
+                            danger
+                            onClick={async () => {
+                              setConfirmTrash(false);
+                              if (
+                                await send(
+                                  { type: "delete", id: task.id, deleteFiles: Boolean(task.url) },
+                                  task.url ? "已移至废纸篓" : "已从媒体库移除",
+                                )
+                              ) {
+                                onBack();
+                              }
+                            }}
+                          >
+                            确认
+                          </Btn>
+                          <Btn onClick={() => setConfirmTrash(false)}>取消</Btn>
+                        </div>
+                      ) : (
+                        <Btn danger onClick={() => setConfirmTrash(true)}>
+                          <Trash2Icon className="size-3.5" />
+                          {task.url ? "移至废纸篓" : "移除记录"}
+                        </Btn>
+                      )}
+                    </div>
                   </div>
                 </Group>
               </div>

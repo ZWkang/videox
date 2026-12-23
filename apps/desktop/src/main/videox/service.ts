@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { access, mkdir, realpath, rm, writeFile } from "node:fs/promises";
+import { access, mkdir, readdir, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import {
   BUILTIN_STYLE_PRESETS,
@@ -508,6 +508,74 @@ export class VideoXService {
         }
         break;
       }
+      case "openDownloadDir": {
+        await mkdir(store.state.settings.downloadDir, { recursive: true });
+        await shell.openPath(store.state.settings.downloadDir);
+        return;
+      }
+      case "cleanup": {
+        if (c.scope === "posters") {
+          const dir = this.postersDir();
+          let bytes = 0;
+          let removed = 0;
+          try {
+            const entries = await readdir(dir);
+            for (const name of entries) {
+              const p = join(dir, name);
+              try {
+                bytes += (await stat(p)).size;
+                await rm(p, { force: true });
+                removed++;
+              } catch {
+                // ignore individual file errors
+              }
+            }
+          } catch {
+            // posters dir may not exist yet
+          }
+          this.posters.clear();
+          this.changed();
+          const mb = (bytes / 1048576).toFixed(1);
+          return removed > 0 ? `已清理 ${removed} 张封面缓存（释放 ${mb} MB）` : "封面缓存已为空";
+        }
+        if (c.scope === "failed") {
+          const targets = store.state.tasks.filter(
+            (t) => !active(t) && (t.state === "error" || t.state === "cancelled"),
+          );
+          for (const t of targets) {
+            await store.remove(t.id);
+            await Promise.allSettled(
+              POSTER_EXTS.map((ext) => rm(join(this.postersDir(), t.id + ext), { force: true })),
+            );
+          }
+          this.changed();
+          return targets.length > 0
+            ? `已清理 ${targets.length} 条失败或已取消记录`
+            : "没有需要清理的失败记录";
+        }
+        if (c.scope === "missing") {
+          const targets: VideoTask[] = [];
+          for (const t of store.state.tasks) {
+            if (active(t) || !t.file) continue;
+            try {
+              await access(t.file);
+            } catch {
+              targets.push(t);
+            }
+          }
+          for (const t of targets) {
+            await store.remove(t.id);
+            await Promise.allSettled(
+              POSTER_EXTS.map((ext) => rm(join(this.postersDir(), t.id + ext), { force: true })),
+            );
+          }
+          this.changed();
+          return targets.length > 0
+            ? `已清理 ${targets.length} 条本地文件已失效的记录`
+            : "所有本地视频文件均正常存在";
+        }
+        return;
+      }
       case "settings":
         await store.update((d) => {
           const prev = d.settings,
@@ -636,12 +704,22 @@ export class VideoXService {
               });
               return;
             }
-            case "delete":
+            case "delete": {
+              const trashDir =
+                c.deleteFiles && task.url && basename(task.dir) === id ? task.dir : undefined;
               await store.remove(id);
               await Promise.allSettled(
                 POSTER_EXTS.map((ext) => rm(join(this.postersDir(), id + ext), { force: true })),
               );
+              if (trashDir) {
+                try {
+                  await shell.trashItem(trashDir);
+                } catch {
+                  // file may already be moved or removed
+                }
+              }
               break;
+            }
             case "edit": {
               if (c.revision !== task.revision) throw new Error("字幕已更新，请重新编辑");
               const cues = await this.cues(id),
