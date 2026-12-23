@@ -291,12 +291,12 @@ export function DownloadsView({
       {/* Focused Hero Download Composer */}
       <div className="shrink-0 border-b border-(--hair) bg-(--bar)/50 px-6 pt-3.5 pb-2.5">
         <div className="mx-auto max-w-[920px]">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-10 min-w-0 flex-1 items-center gap-2 rounded-[10px] bg-(--field) pr-1 pl-3 ring-1 ring-(--hair) transition-all focus-within:ring-2 focus-within:ring-(--accent)/70">
+          <div className="flex items-center gap-2">
+            <div className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-(--r) bg-(--field) pr-1 pl-2.5 ring-1 ring-(--hair) transition-all focus-within:ring-2 focus-within:ring-(--accent)/70">
               {probing ? (
-                <Loader2Icon className="size-4 shrink-0 animate-spin text-(--accent-text)" />
+                <Loader2Icon className="size-3.5 shrink-0 animate-spin text-(--accent-text)" />
               ) : (
-                <Link2Icon className="size-4 shrink-0 text-(--fg)/40" />
+                <Link2Icon className="size-3.5 shrink-0 text-(--fg)/40" />
               )}
               <input
                 value={text}
@@ -311,7 +311,7 @@ export function DownloadsView({
                   if (!e.target.value.trim()) setProbed(null);
                 }}
                 placeholder={t("downloads.input.placeholder")}
-                className="h-full flex-1 bg-transparent text-[13px] text-(--fg) outline-none placeholder:text-(--fg)/35"
+                className="h-full flex-1 bg-transparent text-[12.5px] text-(--fg) outline-none placeholder:text-(--fg)/35"
               />
               {hasText ? (
                 <button
@@ -320,43 +320,41 @@ export function DownloadsView({
                     setText("");
                     setProbed(null);
                   }}
-                  className="flex h-7 shrink-0 items-center gap-1 rounded-(--r) px-2 text-[12px] text-(--fg)/55 transition-colors hover:bg-(--btn) hover:text-(--fg)"
+                  className="flex h-6 shrink-0 items-center gap-1 rounded-(--r-sm) px-2 text-[11.5px] text-(--fg)/55 transition-colors hover:bg-(--btn) hover:text-(--fg)"
                 >
-                  <XIcon className="size-3.5" />
+                  <XIcon className="size-3" />
                   {t("downloads.action.clear")}
                 </button>
               ) : (
                 <button
                   type="button"
                   onClick={() => void window.videox.pasteClipboard().then(setText).catch(notice)}
-                  className="flex h-7 shrink-0 items-center gap-1 rounded-(--r) px-2 text-[12px] text-(--fg)/55 transition-colors hover:bg-(--btn) hover:text-(--fg)"
+                  className="flex h-6 shrink-0 items-center gap-1 rounded-(--r-sm) px-2 text-[11.5px] text-(--fg)/55 transition-colors hover:bg-(--btn) hover:text-(--fg)"
                 >
-                  <ClipboardPasteIcon className="size-3.5" />
+                  <ClipboardPasteIcon className="size-3" />
                   {t("downloads.action.paste")}
                 </button>
               )}
-              <span className="h-4 w-px shrink-0 bg-(--hair)" />
-              <Btn
-                primary
-                className={cn(
-                  "h-8 rounded-[7px] px-3.5 transition-opacity",
-                  !hasText && "opacity-45 hover:brightness-100",
-                )}
-                onClick={() => void add()}
-              >
-                <DownloadIcon className="size-3.5" />
-                {t("downloads.action.download")}
-              </Btn>
             </div>
 
-            <button
-              type="button"
+            <Btn
+              primary
+              size="lg"
+              className={cn("transition-opacity", !hasText && "opacity-45 hover:brightness-100")}
+              onClick={() => void add()}
+            >
+              <DownloadIcon className="size-3.5" />
+              {t("downloads.action.download")}
+            </Btn>
+
+            <Btn
+              size="lg"
+              className="bg-(--field) ring-1 ring-(--hair) hover:bg-(--btn-hover)"
               onClick={() => void send({ type: "importVideo" })}
-              className="flex h-10 shrink-0 items-center gap-1.5 rounded-[10px] bg-(--field) px-3.5 text-[12.5px] font-medium whitespace-nowrap text-(--fg)/90 ring-1 ring-(--hair) transition-colors hover:bg-(--btn-hover)"
             >
               <FolderUpIcon className="size-3.5 text-(--fg)/65" />
               {t("downloads.action.importLocal")}
-            </button>
+            </Btn>
           </div>
 
           {/* Quiet Inline Options Strip */}
@@ -504,7 +502,7 @@ export function DownloadsView({
                           type="button"
                           onClick={() => setPickedQuality(f.quality)}
                           className={cn(
-                            "rounded-lg px-2.5 py-1 text-[11.5px] tabular-nums transition-colors",
+                            "flex h-6 items-center rounded-(--r) px-2.5 text-[11.5px] tabular-nums transition-colors",
                             activeFmt
                               ? "bg-(--primary) font-medium text-(--primary-fg)"
                               : "bg-(--well) text-(--fg)/75 hover:text-(--fg)",
@@ -741,8 +739,8 @@ export function DownloadsView({
                       {!isRunning ? (
                         confirming ? (
                           <div className="flex items-center gap-1">
-                            <button
-                              type="button"
+                            <Btn
+                              dangerSolid
                               onClick={() => {
                                 setConfirmDeleteId(null);
                                 void send(
@@ -750,17 +748,10 @@ export function DownloadsView({
                                   t("downloads.task.removed"),
                                 );
                               }}
-                              className="vx-press flex h-7 items-center rounded-(--r) bg-[#D13A30] px-2.5 text-[12px] font-medium whitespace-nowrap text-white shadow-[0_1px_1.5px_rgba(209,58,48,0.2)] transition-colors hover:bg-[#BC3229] dark:bg-[#DC443A] dark:hover:bg-[#E65248]"
                             >
                               {t("downloads.task.confirmRemove")}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setConfirmDeleteId(null)}
-                              className="vx-press flex h-7 items-center rounded-(--r) bg-(--btn) px-2.5 text-[12px] font-medium whitespace-nowrap text-(--fg)/75 transition-colors hover:bg-(--btn-hover) hover:text-(--fg)"
-                            >
-                              {t("common.cancel")}
-                            </button>
+                            </Btn>
+                            <Btn onClick={() => setConfirmDeleteId(null)}>{t("common.cancel")}</Btn>
                           </div>
                         ) : (
                           <IconBtn

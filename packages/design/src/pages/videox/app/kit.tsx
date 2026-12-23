@@ -33,6 +33,7 @@ export function IconBtn({
   onClick,
   active,
   text,
+  size = "md",
   side = "bottom",
 }: {
   label: string;
@@ -41,40 +42,54 @@ export function IconBtn({
   active?: boolean;
   /** Visible caption next to the icon, for tools that are not self-explanatory. */
   text?: string;
+  size?: "sm" | "md";
   side?: "top" | "bottom" | "left" | "right";
 }) {
+  const isSm = size === "sm";
   return (
     <TipButton
       label={label}
       side={side}
       onClick={onClick}
       className={cn(
-        "vx-press-icon h-7 gap-1.5 rounded-(--r) text-[12px]",
-        text ? "px-2" : "w-7",
+        "vx-press-icon gap-1.5",
+        isSm
+          ? cn("h-6 rounded-(--r-sm) text-[11.5px]", text ? "px-2" : "w-6")
+          : cn("h-7 rounded-(--r) text-[12px]", text ? "px-2" : "w-7"),
         active
           ? "bg-(--fg)/[0.1] text-(--fg)"
           : "text-(--fg)/65 hover:bg-(--fg)/[0.06] hover:text-(--fg)",
       )}
     >
       <>
-        <Icon className="size-4" strokeWidth={1.8} />
+        <Icon className={isSm ? "size-3" : "size-3.5"} strokeWidth={1.8} />
         {text ? <span>{text}</span> : null}
       </>
     </TipButton>
   );
 }
 
+const BTN_SIZE_CLS = {
+  sm: "h-6 gap-1 rounded-(--r-sm) px-2 text-[11.5px]",
+  md: "h-7 gap-1.5 rounded-(--r) px-2.5 text-[12px]",
+  lg: "h-8 gap-1.5 rounded-(--r) px-3.5 text-[12.5px]",
+} as const;
+
 export function Btn({
   children,
   onClick,
   primary,
   danger,
+  dangerSolid,
+  size = "md",
   className,
 }: {
   children: ReactNode;
   onClick?: () => void;
   primary?: boolean;
   danger?: boolean;
+  dangerSolid?: boolean;
+  size?: "sm" | "md" | "lg";
   className?: string;
 }) {
   return (
@@ -82,10 +97,16 @@ export function Btn({
       type="button"
       onClick={onClick}
       className={cn(
-        "vx-press flex h-7 items-center justify-center gap-1.5 rounded-(--r) px-3 text-[12px] font-medium whitespace-nowrap outline-none focus-visible:shadow-[0_0_0_3px_var(--accent-ring)]",
+        "vx-press inline-flex shrink-0 items-center justify-center font-medium whitespace-nowrap transition-colors outline-none focus-visible:shadow-[0_0_0_3px_var(--accent-ring)]",
+        BTN_SIZE_CLS[size],
         primary
           ? "bg-(--primary) text-(--primary-fg) hover:brightness-105"
-          : cn("bg-(--btn) hover:bg-(--btn-hover)", danger ? "text-(--danger)" : "text-(--fg)/90"),
+          : dangerSolid
+            ? "bg-[#D13A30] text-white shadow-[0_1px_1.5px_rgba(209,58,48,0.2)] hover:bg-[#BC3229] dark:bg-[#DC443A] dark:hover:bg-[#E65248]"
+            : cn(
+                "bg-(--btn) hover:bg-(--btn-hover)",
+                danger ? "text-(--danger)" : "text-(--fg)/90",
+              ),
         className,
       )}
     >
@@ -115,7 +136,7 @@ export function NativeSelect({
       <SelectTrigger
         size="sm"
         className={cn(
-          "h-[26px] w-full min-w-0 rounded-(--r) border-0 bg-(--btn) px-2.5 text-[12px] text-(--fg)/90 hover:bg-(--btn-hover) focus-visible:ring-2 focus-visible:ring-(--accent-ring) dark:bg-(--btn) dark:hover:bg-(--btn-hover) [&_svg]:size-3 [&_svg]:text-(--fg)/45",
+          "h-7 w-full min-w-0 rounded-(--r) border-0 bg-(--btn) px-2.5 text-[12px] text-(--fg)/90 hover:bg-(--btn-hover) focus-visible:ring-2 focus-visible:ring-(--accent-ring) dark:bg-(--btn) dark:hover:bg-(--btn-hover) [&_svg]:size-3 [&_svg]:text-(--fg)/45",
           className,
         )}
       >
@@ -170,7 +191,7 @@ export function Seg<T extends string>({
 }) {
   const segId = useId();
   return (
-    <div className={cn("flex h-[26px] rounded-(--r) bg-(--well) p-[2px]", full && "w-full")}>
+    <div className={cn("flex h-7 rounded-(--r) bg-(--well) p-[2px]", full && "w-full")}>
       {options.map((o) => {
         const selected = value === o;
         return (

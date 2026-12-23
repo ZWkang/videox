@@ -355,7 +355,7 @@ export function VideoTheaterView({
         <button
           type="button"
           onClick={onBack}
-          className="flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-[12.5px] font-medium text-(--fg)/75 transition-colors hover:bg-(--well) hover:text-(--fg)"
+          className="flex h-7 items-center gap-1.5 rounded-(--r) px-2.5 text-[12px] font-medium text-(--fg)/75 transition-colors hover:bg-(--well) hover:text-(--fg)"
         >
           <ArrowLeftIcon className="size-3.5" />
           <span>{t("theater.back")}</span>
@@ -383,7 +383,7 @@ export function VideoTheaterView({
         </div>
 
         <div className="flex items-center gap-1.5">
-          <Btn className="rounded-lg" onClick={popOut}>
+          <Btn onClick={popOut}>
             <ExternalLinkIcon className="size-3.5" />
             {t("theater.popOut")}
           </Btn>
@@ -515,7 +515,7 @@ export function VideoTheaterView({
                   type="button"
                   title={t("theater.seekBack")}
                   onClick={() => seek(position - 5)}
-                  className="flex size-7 items-center justify-center rounded-lg text-white/75 transition-colors hover:bg-white/12 hover:text-white"
+                  className="flex size-7 items-center justify-center rounded-(--r) text-white/75 transition-colors hover:bg-white/12 hover:text-white"
                 >
                   <SkipBackIcon className="size-3.5" />
                 </button>
@@ -535,7 +535,7 @@ export function VideoTheaterView({
                   type="button"
                   title={t("theater.seekForward")}
                   onClick={() => seek(position + 5)}
-                  className="flex size-7 items-center justify-center rounded-lg text-white/75 transition-colors hover:bg-white/12 hover:text-white"
+                  className="flex size-7 items-center justify-center rounded-(--r) text-white/75 transition-colors hover:bg-white/12 hover:text-white"
                 >
                   <SkipForwardIcon className="size-3.5" />
                 </button>
@@ -550,7 +550,7 @@ export function VideoTheaterView({
                     type="button"
                     title={t("theater.cycleSpeed")}
                     onClick={cycleSpeed}
-                    className="h-7 rounded-lg bg-white/10 px-2 font-mono text-[11px] text-white/85 tabular-nums transition-colors hover:bg-white/20"
+                    className="h-7 rounded-(--r) bg-white/10 px-2 font-mono text-[11px] text-white/85 tabular-nums transition-colors hover:bg-white/20"
                   >
                     {speed}×
                   </button>
@@ -560,7 +560,7 @@ export function VideoTheaterView({
                     title={t("theater.cycleDisplay")}
                     onClick={cycleDisplay}
                     className={cn(
-                      "flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-[11.5px] transition-colors",
+                      "flex h-7 items-center gap-1.5 rounded-(--r) px-2.5 text-[11.5px] transition-colors",
                       subtitleHidden
                         ? "bg-white/8 text-white/45 hover:bg-white/16"
                         : "bg-white/14 text-white/95 hover:bg-white/22",
@@ -571,7 +571,7 @@ export function VideoTheaterView({
                   </button>
 
                   {!subtitleHidden ? (
-                    <div className="flex h-7 items-center overflow-hidden rounded-lg bg-white/10 text-[11px] text-white/85">
+                    <div className="flex h-7 items-center overflow-hidden rounded-(--r) bg-white/10 text-[11px] text-white/85">
                       <button
                         type="button"
                         title={t("theater.decreaseFont")}
@@ -598,12 +598,12 @@ export function VideoTheaterView({
                     type="button"
                     title={muted ? t("theater.unmute") : t("theater.mute")}
                     onClick={() => setMuted((m) => !m)}
-                    className="flex size-7 items-center justify-center rounded-lg text-white/75 transition-colors hover:bg-white/12 hover:text-white"
+                    className="flex size-7 items-center justify-center rounded-(--r) text-white/75 transition-colors hover:bg-white/12 hover:text-white"
                   >
                     {muted ? (
-                      <VolumeXIcon className="size-4" />
+                      <VolumeXIcon className="size-3.5" />
                     ) : (
-                      <Volume2Icon className="size-4" />
+                      <Volume2Icon className="size-3.5" />
                     )}
                   </button>
                 </div>
@@ -644,7 +644,7 @@ export function VideoTheaterView({
                       <button
                         type="button"
                         onClick={() => void send({ type: "cancel", id: task.id })}
-                        className="shrink-0 rounded-md px-2 py-0.5 text-[11.5px] text-(--fg)/60 transition-colors hover:bg-(--fg)/[0.07] hover:text-(--fg)"
+                        className="flex h-6 shrink-0 items-center rounded-(--r-sm) px-2 text-[11.5px] text-(--fg)/60 transition-colors hover:bg-(--fg)/[0.07] hover:text-(--fg)"
                       >
                         {t("common.cancel")}
                       </button>
@@ -713,7 +713,7 @@ export function VideoTheaterView({
               <div className="relative flex min-h-0 flex-1 flex-col">
                 {cues.length > 0 ? (
                   <div className="flex shrink-0 items-center gap-1.5 border-b border-(--hair) px-3.5 py-2">
-                    <label className="flex h-7 flex-1 items-center gap-2 rounded-lg bg-(--field) px-2.5 ring-1 ring-(--hair) focus-within:ring-(--accent)">
+                    <label className="flex h-7 flex-1 items-center gap-2 rounded-(--r) bg-(--field) px-2.5 ring-1 ring-(--hair) focus-within:ring-(--accent)">
                       <SearchIcon className="size-3.5 shrink-0 text-(--fg)/40" />
                       <input
                         value={query}
@@ -923,7 +923,7 @@ export function VideoTheaterView({
                       setAutoFollow(true);
                       scrollToCue(activeCueId, "smooth");
                     }}
-                    className="absolute bottom-3.5 left-1/2 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-(--menu)/95 px-3 py-1.5 text-[11.5px] font-medium text-(--accent-text) shadow-lg ring-1 ring-(--accent)/35 backdrop-blur-md transition-transform hover:scale-[1.02]"
+                    className="absolute bottom-3.5 left-1/2 flex h-7 -translate-x-1/2 items-center gap-1.5 rounded-full bg-(--menu)/95 px-3 text-[11.5px] font-medium text-(--accent-text) shadow-lg ring-1 ring-(--accent)/35 backdrop-blur-md transition-transform hover:scale-[1.02]"
                   >
                     <LocateFixedIcon className="size-3.5" />
                     {t("theater.returnToCurrent")}
@@ -946,7 +946,7 @@ export function VideoTheaterView({
                           type="button"
                           onClick={() => updateStyle(p.style)}
                           className={cn(
-                            "rounded-lg px-2.5 py-1 text-[11.5px] transition-colors",
+                            "flex h-6 items-center rounded-(--r) px-2.5 text-[11.5px] transition-colors",
                             activePreset
                               ? "bg-(--sel) font-medium text-(--fg) ring-1 ring-(--accent)/50"
                               : "bg-(--well) text-(--fg)/70 hover:text-(--fg)",
@@ -1060,8 +1060,9 @@ export function VideoTheaterView({
                   <div className="mt-3">
                     <Btn
                       primary
+                      size="lg"
                       className={cn(
-                        "h-8 w-full rounded-lg",
+                        "w-full",
                         (exporting || isBusy || cues.length === 0) &&
                           "pointer-events-none opacity-50",
                       )}
@@ -1178,7 +1179,7 @@ export function VideoTheaterView({
                       {confirmTrash ? (
                         <div className="flex items-center gap-1.5">
                           <Btn
-                            danger
+                            dangerSolid
                             onClick={async () => {
                               setConfirmTrash(false);
                               if (

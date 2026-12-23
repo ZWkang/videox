@@ -517,9 +517,9 @@ export function VideoXPlayerApp() {
                 type="button"
                 title={t("player.prevCue")}
                 onClick={() => stepCue(false)}
-                className="flex size-7 items-center justify-center rounded-md text-white/80 transition-colors hover:bg-white/15 hover:text-white"
+                className="flex size-6 items-center justify-center rounded-md text-white/80 transition-colors hover:bg-white/15 hover:text-white"
               >
-                <SkipBackIcon className="size-3.5" />
+                <SkipBackIcon className="size-3" />
               </button>
             ) : null}
 
@@ -527,9 +527,13 @@ export function VideoXPlayerApp() {
               type="button"
               title={playing ? t("theater.pauseShortcut") : t("theater.playShortcut")}
               onClick={togglePlay}
-              className="flex size-7 items-center justify-center rounded-md bg-white/15 text-white transition-colors hover:bg-white/25"
+              className="flex size-7 items-center justify-center rounded-full bg-white/18 text-white transition-colors hover:bg-white/28"
             >
-              {playing ? <PauseIcon className="size-3.5" /> : <PlayIcon className="size-3.5" />}
+              {playing ? (
+                <PauseIcon className="size-3.5" />
+              ) : (
+                <PlayIcon className="size-3.5 fill-current pl-0.5" />
+              )}
             </button>
 
             {!compact ? (
@@ -537,9 +541,9 @@ export function VideoXPlayerApp() {
                 type="button"
                 title={t("player.nextCue")}
                 onClick={() => stepCue(true)}
-                className="flex size-7 items-center justify-center rounded-md text-white/80 transition-colors hover:bg-white/15 hover:text-white"
+                className="flex size-6 items-center justify-center rounded-md text-white/80 transition-colors hover:bg-white/15 hover:text-white"
               >
-                <SkipForwardIcon className="size-3.5" />
+                <SkipForwardIcon className="size-3" />
               </button>
             ) : null}
 
@@ -612,9 +616,9 @@ export function VideoXPlayerApp() {
                     className="flex size-6 items-center justify-center rounded-md text-white/80 transition-colors hover:bg-white/15 hover:text-white"
                   >
                     {muted || volume === 0 ? (
-                      <VolumeXIcon className="size-3.5" />
+                      <VolumeXIcon className="size-3" />
                     ) : (
-                      <Volume2Icon className="size-3.5" />
+                      <Volume2Icon className="size-3" />
                     )}
                   </button>
 

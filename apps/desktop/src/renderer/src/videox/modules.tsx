@@ -208,8 +208,8 @@ export function LibraryView({
                     >
                       {confirming ? (
                         <>
-                          <button
-                            type="button"
+                          <Btn
+                            dangerSolid
                             onClick={() => {
                               setConfirmDelId(null);
                               void send(
@@ -217,17 +217,10 @@ export function LibraryView({
                                 t("library.toast.removed"),
                               );
                             }}
-                            className="vx-press flex h-7 items-center rounded-(--r) bg-[#D13A30] px-2.5 text-[12px] font-medium whitespace-nowrap text-white shadow-[0_1px_1.5px_rgba(209,58,48,0.2)] transition-colors hover:bg-[#BC3229] dark:bg-[#DC443A] dark:hover:bg-[#E65248]"
                           >
                             {t("common.remove")}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setConfirmDelId(null)}
-                            className="vx-press flex h-7 items-center rounded-(--r) bg-(--btn) px-2 text-[12px] font-medium whitespace-nowrap text-(--fg)/75 transition-colors hover:bg-(--btn-hover) hover:text-(--fg)"
-                          >
-                            {t("common.cancel")}
-                          </button>
+                          </Btn>
+                          <Btn onClick={() => setConfirmDelId(null)}>{t("common.cancel")}</Btn>
                         </>
                       ) : (
                         <>

@@ -224,7 +224,7 @@ function VideoXDesktopShell({
             <button
               type="button"
               onClick={() => setSearch("")}
-              className="flex h-[26px] w-[210px] items-center gap-2 rounded-(--r) bg-(--well) px-2.5 text-[12px] text-(--fg)/45 transition-colors hover:text-(--fg)/75"
+              className="flex h-7 w-[210px] items-center gap-2 rounded-(--r) bg-(--well) px-2.5 text-[12px] text-(--fg)/45 transition-colors hover:text-(--fg)/75"
             >
               <SearchIcon className="size-3.5 shrink-0" />
               <span className="truncate">{t("app.search.trigger")}</span>
@@ -240,10 +240,10 @@ function VideoXDesktopShell({
                     type="button"
                     title={t("settings.general.language")}
                     aria-label={t("settings.general.language")}
-                    className="vx-press-icon flex h-7 items-center gap-1 rounded-(--r) px-1.5 text-(--fg)/70 transition-colors hover:bg-(--fg)/[0.06] hover:text-(--fg)"
+                    className="vx-press-icon flex h-7 items-center gap-1 rounded-(--r) px-2 text-(--fg)/70 transition-colors hover:bg-(--fg)/[0.06] hover:text-(--fg)"
                   >
                     <GlobeIcon className="size-3.5 shrink-0" strokeWidth={1.8} />
-                    <span className="text-[11px] font-medium leading-none tracking-[0.02em]">
+                    <span className="text-[11.5px] leading-none font-medium tracking-[0.02em]">
                       {LOCALE_BADGE[locale]}
                     </span>
                   </button>
