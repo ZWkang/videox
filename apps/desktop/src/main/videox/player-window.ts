@@ -52,9 +52,7 @@ export class VideoXPlayerWindowManager {
         : !this.mainWindow.isDestroyed()
           ? this.mainWindow.getBounds()
           : undefined;
-    const display = refBounds
-      ? screen.getDisplayMatching(refBounds)
-      : screen.getPrimaryDisplay();
+    const display = refBounds ? screen.getDisplayMatching(refBounds) : screen.getPrimaryDisplay();
     return display.workArea;
   }
 

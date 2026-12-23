@@ -414,9 +414,7 @@ export function VideoXPlayerApp() {
             <button
               type="button"
               title={isPip ? "展开为独立播放窗口 (P)" : "切换画中画小窗 (P)"}
-              onClick={() =>
-                void window.videox.player.update({ mode: isPip ? "standard" : "pip" })
-              }
+              onClick={() => void window.videox.player.update({ mode: isPip ? "standard" : "pip" })}
               className={cn(
                 "flex size-6 items-center justify-center rounded-md backdrop-blur-xs transition-colors",
                 isPip

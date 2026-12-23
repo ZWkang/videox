@@ -71,8 +71,14 @@ export function computePlayerBounds(
     );
   }
 
-  const maxW = Math.min(STANDARD_MAX_W, Math.max(STANDARD_MIN_W, Math.round(workArea.width * 0.72)));
-  const maxH = Math.min(STANDARD_MAX_H, Math.max(STANDARD_MIN_H, Math.round(workArea.height * 0.76)));
+  const maxW = Math.min(
+    STANDARD_MAX_W,
+    Math.max(STANDARD_MIN_W, Math.round(workArea.width * 0.72)),
+  );
+  const maxH = Math.min(
+    STANDARD_MAX_H,
+    Math.max(STANDARD_MIN_H, Math.round(workArea.height * 0.76)),
+  );
   let width = maxW;
   let height = Math.round(width / ratio);
   if (height > maxH) {

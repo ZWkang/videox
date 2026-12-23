@@ -1,4 +1,5 @@
 import {
+  AppWindowIcon,
   CheckCircle2Icon,
   CircleDashedIcon,
   FolderOpenIcon,
@@ -191,6 +192,17 @@ export function LibraryView({ items, open }: { items: VideoTask[]; open: (id: st
                     </button>
 
                     <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
+                      <IconBtn
+                        icon={AppWindowIcon}
+                        label="独立窗口播放"
+                        onClick={() =>
+                          void window.videox.player.open({
+                            taskId: t.id,
+                            mode: "standard",
+                            playing: true,
+                          })
+                        }
+                      />
                       <IconBtn
                         icon={FolderOpenIcon}
                         label="在访达中显示"

@@ -283,7 +283,7 @@ export function DownloadsView({
         {/* Task List */}
         <div className="min-h-0 flex-1 overflow-y-auto p-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {probed ? (
-            <div className="mb-3 rounded-(--r-lg) bg-(--panel) p-3.5 ring-1 ring-(--accent)/35">
+            <div className="vx-enter-panel mb-3 rounded-(--r-lg) bg-(--panel) p-3.5 ring-1 ring-(--accent)/35">
               <div className="flex gap-3.5">
                 <div className="relative h-[68px] w-[120px] shrink-0 overflow-hidden rounded-(--r-sm) bg-black">
                   {probed.thumbnail ? (
@@ -328,7 +328,7 @@ export function DownloadsView({
                           type="button"
                           onClick={() => setPickedQuality(f.quality)}
                           className={cn(
-                            "flex h-6 items-center gap-1.5 rounded-(--r-sm) px-2 text-[11.5px] transition-colors",
+                            "vx-press flex h-6 items-center gap-1.5 rounded-(--r-sm) px-2 text-[11.5px]",
                             picked
                               ? "bg-(--sel) font-medium text-(--fg) ring-1 ring-(--accent)"
                               : "bg-(--well) text-(--fg)/65 hover:text-(--fg)",
@@ -449,9 +449,12 @@ export function DownloadsView({
                               ? "text-(--danger)"
                               : t.state === "done"
                                 ? "text-(--ok)"
-                                : isRunning
-                                  ? "text-(--accent-text)"
-                                  : "",
+                                : isRunning &&
+                                    (t.state === "translating" || t.state === "extracting_subs")
+                                  ? "vx-shimmer-text"
+                                  : isRunning
+                                    ? "text-(--accent-text)"
+                                    : "",
                           )}
                         >
                           {t.paused ? "已暂停" : STATE_LABELS[t.state]}
@@ -461,7 +464,7 @@ export function DownloadsView({
                           <>
                             <span className="h-[4px] max-w-[160px] flex-1 overflow-hidden rounded-full bg-(--track)">
                               <span
-                                className="block h-full rounded-full bg-(--accent) transition-[width] duration-200"
+                                className="block h-full rounded-full bg-(--accent) transition-[width] duration-(--motion-slide) ease-(--motion-ease)"
                                 style={{ width: `${t.progress}%` }}
                               />
                             </span>
