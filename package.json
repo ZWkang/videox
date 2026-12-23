@@ -1,0 +1,40 @@
+{
+  "name": "snap",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "type": "module",
+  "scripts": {
+    "design:dev": "bun --filter @snap/design dev",
+    "design:build": "bun --filter @snap/design build",
+    "design:preview": "bun --filter @snap/design preview",
+    "desktop:dev": "bun --filter @snap/desktop dev",
+    "desktop:build": "bun --filter @snap/desktop build",
+    "desktop:app": "bun run helper:build && bun run desktop:build && bun scripts/package-mac-app.ts",
+    "desktop:win": "bun run desktop:build && bun scripts/package-win-app.ts",
+    "desktop:preview": "bun --filter @snap/desktop preview",
+    "helper:build": "bun scripts/build-macos-helper.ts",
+    "snap": "bun packages/cli/src/cli.ts",
+    "mcp": "bun packages/cli/src/mcp.ts",
+    "lint": "oxlint",
+    "lint:fix": "oxlint --fix",
+    "fmt": "oxfmt",
+    "fmt:check": "oxfmt --check",
+    "typecheck": "tsc --noEmit && bun --filter @snap/design typecheck && bun --filter @snap/desktop typecheck",
+    "secrets:check": "bun scripts/check-secrets.ts",
+    "test": "bun test",
+    "check": "bun run fmt:check && bun run lint && bun run typecheck && bun run secrets:check && bun test",
+    "prepare": "git rev-parse --is-inside-work-tree >/dev/null 2>&1 && git config core.hooksPath .githooks || true"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.5",
+    "oxfmt": "^0.81.0",
+    "oxlint": "^1.96.0",
+    "typescript": "^7.0.2"
+  },
+  "trustedDependencies": [
+    "electron"
+  ]
+}

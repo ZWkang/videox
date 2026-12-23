@@ -1,0 +1,60 @@
+import { spawn } from "node:child_process";
+import { createInterface } from "node:readline";
+
+interface RunOptions {
+  signal?: AbortSignal;
+  cwd?: string;
+  line?: (line: string) => void;
+  chunk?: (data: Buffer) => void;
+}
+export function run(
+  bin: string,
+  args: string[],
+  { signal, cwd, line, chunk }: RunOptions = {},
+): Promise<string> {
+  signal?.throwIfAborted();
+  return new Promise((resolve, reject) => {
+    const grouped = process.platform !== "win32";
+    const child = spawn(bin, args, { cwd, detached: grouped, stdio: ["ignore", "pipe", "pipe"] });
+    let stdout = "",
+      stderr = "",
+      failure: Error | undefined,
+      timer: ReturnType<typeof setTimeout> | undefined;
+    function kill(sig: NodeJS.Signals) {
+      if (!child.pid) return;
+      try {
+        process.kill(grouped ? -child.pid : child.pid, sig);
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code !== "ESRCH") {
+          failure = e as Error;
+          console.error(e);
+        }
+      }
+    }
+    function abort() {
+      kill("SIGTERM");
+      timer = setTimeout(() => kill("SIGKILL"), 2000);
+    }
+    signal?.addEventListener("abort", abort, { once: true });
+    if (line) createInterface({ input: child.stdout }).on("line", line);
+    else if (chunk) child.stdout.on("data", chunk);
+    else
+      child.stdout.setEncoding("utf8").on("data", (s: string) => {
+        stdout += s;
+      });
+    child.stderr.setEncoding("utf8").on("data", (s: string) => {
+      stderr = (stderr + s).slice(-8192);
+    });
+    child.on("error", (e) => {
+      failure = e;
+    });
+    child.on("close", (code, sig) => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", abort);
+      if (failure) reject(failure);
+      else if (signal?.aborted) reject(signal.reason);
+      else if (code !== 0) reject(new Error(bin + " (" + (sig ?? code) + ") " + stderr.trim()));
+      else resolve(stdout);
+    });
+  });
+}

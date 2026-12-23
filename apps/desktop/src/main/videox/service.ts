@@ -1,0 +1,680 @@
+import { randomUUID } from "node:crypto";
+import { access, realpath } from "node:fs/promises";
+import { basename, dirname, join, resolve } from "node:path";
+import {
+  BUILTIN_STYLE_PRESETS,
+  resegmentCues,
+  shiftCues,
+  type BinaryCapabilities,
+  type DownloadOptions,
+  type SubtitleCue,
+  type VideoTask,
+  type VideoXSnapshot,
+} from "@snap/core";
+import { homedir } from "node:os";
+import { run } from "./process";
+import { app, dialog, safeStorage, shell } from "electron";
+import type { VideoXCommand } from "../../shared/videox-ipc";
+import { probeBinaries } from "./binary-resolver";
+import { exportVideo, extractPoster, probeVideo, waveform } from "./ffmpeg-muxer";
+import {
+  endpoint,
+  listOllamaModels,
+  summarizeVideo,
+  testConnection,
+  translate,
+} from "./llm-translator";
+import { Store, validId } from "./store";
+import { download, options, probeUrl, readSubs, subtitles } from "./ytdlp-runner";
+
+function taskById(tasks: VideoTask[], id: string) {
+  const task = tasks.find((t) => t.id === id);
+  if (!validId(id) || !task) throw new Error("任务不存在");
+  return task;
+}
+function active(t: VideoTask) {
+  return !["done", "error", "cancelled"].includes(t.state) && !t.paused;
+}
+export class VideoXService {
+  private store = new Store(join(app.getPath("userData"), "videox"), safeStorage);
+  private caps!: BinaryCapabilities;
+  private probing?: Promise<BinaryCapabilities>;
+  private sequence = 0;
+  private shutdown = new AbortController();
+  private jobs = new Map<string, { controller: AbortController; done: Promise<void> }>();
+  private progress = new Map<string, Partial<VideoTask>>();
+  private pending = new Set<Promise<unknown>>();
+  private locks = new Set<string>();
+  private waves = new Map<string, Promise<number[]>>();
+  private posters = new Map<string, Promise<string>>();
+  private outputs = new Set<string>();
+  constructor(
+    private emit: (snapshot: VideoXSnapshot) => void,
+    private report: (message: string) => void,
+  ) {}
+  async init() {
+    await this.store.init(join(app.getPath("downloads"), "VideoX"));
+    if (this.store.state.tasks.some(active))
+      await this.store.update((d) => {
+        for (const t of d.tasks)
+          if (active(t)) {
+            t.state = "error";
+            t.error = "任务中断，请重试";
+          }
+      });
+    await this.refresh();
+  }
+  private async refresh() {
+    this.probing ??= probeBinaries(app.isPackaged, app.getAppPath(), this.shutdown.signal).finally(
+      () => {
+        this.probing = undefined;
+      },
+    );
+    this.caps = await this.probing;
+  }
+  async track<T>(promise: Promise<T>) {
+    this.pending.add(promise);
+    try {
+      return await promise;
+    } finally {
+      this.pending.delete(promise);
+    }
+  }
+  async close() {
+    this.shutdown.abort();
+    for (const job of this.jobs.values()) job.controller.abort();
+    await Promise.allSettled([...this.pending, ...Array.from(this.jobs.values(), (j) => j.done)]);
+    await this.store.flush();
+  }
+  snapshot(): VideoXSnapshot {
+    const { settings, terms, tasks, presets } = this.store.state;
+    return {
+      settings,
+      terms,
+      presets: [...BUILTIN_STYLE_PRESETS, ...(presets ?? [])],
+      tasks: tasks.map((t) => ({ ...t, ...this.progress.get(t.id) })),
+      capabilities: this.caps,
+      sequence: ++this.sequence,
+    };
+  }
+  private changed() {
+    this.emit(this.snapshot());
+  }
+  private task(id: string) {
+    return taskById(this.store.state.tasks, id);
+  }
+  private async patch(id: string, patch: Partial<VideoTask>) {
+    await this.store.update((d) => {
+      Object.assign(taskById(d.tasks, id), patch);
+    });
+    this.changed();
+  }
+  async media(id: string) {
+    const task = this.task(id);
+    if (
+      !task.file ||
+      !task.meta ||
+      !/\.(mp4|mkv|mov|m4v|webm)$/i.test(task.file) ||
+      (task.url && basename(task.dir) !== id) ||
+      dirname(task.file) !== task.dir ||
+      (await realpath(task.file)) !== task.file
+    )
+      throw new Error("视频路径无效或文件已移动");
+    return task.file;
+  }
+  async poster(id: string) {
+    const task = this.task(id);
+    if (!task.meta) throw new Error("尚未读取视频信息");
+    const dest = join(app.getPath("userData"), "videox", "posters", id + ".jpg");
+    try {
+      await access(dest);
+      return dest;
+    } catch {
+      // generate on demand
+    }
+    let result = this.posters.get(id);
+    if (!result) {
+      result = this.media(id)
+        .then((file) =>
+          extractPoster(file, dest, task.meta!.duration, this.caps, this.shutdown.signal),
+        )
+        .finally(() => this.posters.delete(id));
+      this.posters.set(id, result);
+    }
+    return result;
+  }
+  async waveform(id: string) {
+    const meta = this.task(id).meta;
+    if (!meta) throw new Error("尚未读取视频信息");
+    let result = this.waves.get(id);
+    if (!result) {
+      result = this.media(id)
+        .then((file) => waveform(file, meta, this.caps, this.shutdown.signal))
+        .finally(() => this.waves.delete(id));
+      this.waves.set(id, result);
+    }
+    return result;
+  }
+  cues(id: string) {
+    return this.task(id).revision ? this.store.cues(id) : Promise.resolve([]);
+  }
+  probe(url: string, opts: DownloadOptions) {
+    const trimmed = url.trim();
+    if (!/^https?:\/\//i.test(trimmed)) throw new Error("请输入 http 或 https 视频链接");
+    return probeUrl(trimmed, opts, this.caps, this.shutdown.signal);
+  }
+  ollamaModels(baseUrl: string) {
+    return listOllamaModels(baseUrl || this.store.state.settings.baseUrl, this.shutdown.signal);
+  }
+  private async save(id: string, cues: SubtitleCue[]) {
+    await this.store.saveCues(id, cues);
+    this.changed();
+  }
+  private async translate(id: string, cues: SubtitleCue[], signal: AbortSignal, ids?: number[]) {
+    const state = this.store.state;
+    const { terms, settings } = state;
+    await this.patch(id, {
+      state: "translating",
+      progress: 0,
+      error: undefined,
+      translationIds: ids,
+    });
+    await translate(
+      cues,
+      ids ? new Set(ids) : undefined,
+      terms.filter((t) => !t.taskId || t.taskId === id),
+      settings,
+      this.store.key(state),
+      signal,
+      (writing) => {
+        this.progress.set(id, { ...this.progress.get(id), writing });
+        this.changed();
+      },
+      async (progress, remaining) => {
+        this.progress.set(id, { progress });
+        await this.store.saveCues(id, cues, remaining);
+        this.changed();
+      },
+    );
+  }
+  private async pipeline(id: string, signal: AbortSignal) {
+    const task = this.task(id);
+    if (task.meta && task.revision) {
+      await this.translate(id, await this.cues(id), signal, task.translationIds);
+      return;
+    }
+    await this.patch(id, { state: "downloading", paused: false, error: undefined, progress: 0 });
+    if (
+      (!task.file && (!this.caps["yt-dlp"].path || !this.caps.ffmpeg.path)) ||
+      !this.caps.ffprobe.path ||
+      (task.options.asr !== "off" && !this.caps[task.options.asr].path)
+    )
+      await this.refresh();
+    const file =
+      task.file ??
+      (await download(task, this.caps, signal, (patch) => {
+        this.progress.set(id, { ...this.progress.get(id), ...patch });
+        this.changed();
+      }));
+    const title = this.progress.get(id)?.title ?? task.title;
+    this.progress.delete(id);
+    await this.patch(id, { title, file, dir: dirname(file), state: "extracting_subs" });
+    if (task.url && basename(dirname(file)) !== id) throw new Error("下载目录无效");
+    const meta = await probeVideo(file, this.caps, signal);
+    const cues = await subtitles(task, file, this.caps, signal);
+    await this.patch(id, { meta });
+    await this.save(id, cues);
+    if (task.options.autoTranslate && cues.some((c) => c.en))
+      await this.translate(id, cues, signal);
+  }
+  private start(id: string, work: (signal: AbortSignal) => Promise<void>) {
+    this.shutdown.signal.throwIfAborted();
+    if (this.jobs.has(id)) throw new Error("任务正在运行");
+    const controller = new AbortController();
+    const done = (async () => {
+      try {
+        await work(controller.signal);
+        controller.signal.throwIfAborted();
+        this.progress.delete(id);
+        await this.patch(id, {
+          state: "done",
+          progress: 100,
+          paused: false,
+          error: undefined,
+          translationIds: undefined,
+        });
+      } catch (e) {
+        const title = this.progress.get(id)?.title ?? this.task(id).title;
+        const progress = this.progress.get(id)?.progress ?? this.task(id).progress;
+        this.progress.delete(id);
+        const paused = controller.signal.reason === "pause";
+        const error = controller.signal.aborted ? undefined : String(e);
+        await this.patch(id, {
+          title,
+          progress,
+          state: paused ? "queued" : error ? "error" : "cancelled",
+          paused,
+          error,
+        });
+        if (error) this.report(error);
+      } finally {
+        this.jobs.delete(id);
+      }
+    })();
+    this.jobs.set(id, { controller, done });
+    void done.catch((e) => this.report(String(e)));
+  }
+  private async add(urls: string[], opts: DownloadOptions, local?: string) {
+    const dir = this.store.state.settings.downloadDir;
+    const tasks = urls.map((url): VideoTask => {
+      if (!local && !["https:", "http:"].includes(new URL(url).protocol))
+        throw new Error("仅支持 HTTP 或 HTTPS 视频链接");
+      const id = randomUUID();
+      return {
+        id,
+        url,
+        title: local ? basename(local) : url,
+        file: local,
+        dir: local ? dirname(local) : join(dir, id),
+        options: options(opts),
+        state: "queued",
+        progress: 0,
+        count: 0,
+        reviewed: 0,
+        revision: 0,
+      };
+    });
+    if (!tasks.length) throw new Error("请输入视频链接");
+    await this.store.update((d) => {
+      d.tasks.unshift(...tasks);
+    });
+    this.changed();
+    for (const { id } of tasks) this.start(id, (signal) => this.pipeline(id, signal));
+  }
+  async command(c: VideoXCommand): Promise<string | undefined> {
+    const store = this.store;
+    this.shutdown.signal.throwIfAborted();
+    switch (c.type) {
+      case "refresh":
+        await this.refresh();
+        break;
+      case "addUrls":
+        await this.add(c.urls, c.options);
+        return;
+      case "importVideo": {
+        const {
+          filePaths: [file],
+        } = await dialog.showOpenDialog({
+          properties: ["openFile"],
+          filters: [{ name: "视频", extensions: ["mp4", "mov", "mkv", "webm", "m4v"] }],
+        });
+        if (file) await this.add([""], store.state.settings, await realpath(file));
+        return;
+      }
+      case "importFiles": {
+        let videos = 0;
+        let subs = 0;
+        for (const rawPath of c.paths) {
+          if (!rawPath) continue;
+          const p = await realpath(rawPath);
+          if (/\.(mp4|mov|mkv|webm|m4v)$/i.test(p)) {
+            await this.add([""], store.state.settings, p);
+            videos++;
+          } else if (/\.(srt|vtt)$/i.test(p) && c.taskId) {
+            const targetTask = store.state.tasks.find((t) => t.id === c.taskId);
+            if (targetTask && !active(targetTask)) {
+              await this.save(targetTask.id, await readSubs(p));
+              await this.patch(targetTask.id, {
+                state: "done",
+                error: undefined,
+                translationIds: undefined,
+              });
+              subs++;
+            }
+          }
+        }
+        if (!videos && !subs)
+          throw new Error("未识别到支持的视频 (.mp4/.mkv/.mov) 或字幕 (.srt/.vtt)");
+        return [videos ? `已导入 ${videos} 个视频` : "", subs ? `已载入 ${subs} 份字幕` : ""]
+          .filter(Boolean)
+          .join("，");
+      }
+      case "savePreset": {
+        const name = c.name.trim();
+        if (!name) throw new Error("请输入预设名称");
+        await store.update((d) => {
+          const list = d.presets ?? [];
+          list.unshift({ id: randomUUID(), name, style: c.style });
+          d.presets = list.slice(0, 20);
+        });
+        this.changed();
+        return `已保存样式预设「${name}」`;
+      }
+      case "deletePreset": {
+        await store.update((d) => {
+          d.presets = (d.presets ?? []).filter((p) => p.id !== c.id);
+        });
+        break;
+      }
+      case "installMlxWhisper": {
+        if (process.platform !== "darwin" || process.arch !== "arm64") {
+          throw new Error("mlx-whisper 仅支持 Apple Silicon (M 系列芯片) Mac");
+        }
+        const uvCandidates = [
+          join(homedir(), ".local/bin/uv"),
+          "/opt/homebrew/bin/uv",
+          "/usr/local/bin/uv",
+        ];
+        let uvBin: string | undefined;
+        for (const cand of uvCandidates) {
+          try {
+            await access(cand);
+            uvBin = cand;
+            break;
+          } catch {
+            // try next
+          }
+        }
+        if (uvBin) {
+          await run(uvBin, ["tool", "install", "--upgrade", "mlx-whisper"], {
+            signal: this.shutdown.signal,
+          });
+        } else {
+          await run("/opt/anaconda3/bin/pip3", ["install", "-U", "mlx-whisper"], {
+            signal: this.shutdown.signal,
+          });
+        }
+        await this.refresh();
+        this.changed();
+        return this.caps.mlx_whisper.path
+          ? "mlx-whisper 安装完成并已就绪"
+          : "安装命令已执行，请点击重新检测确认路径";
+      }
+      case "chooseDownloadDir": {
+        const {
+          filePaths: [dir],
+        } = await dialog.showOpenDialog({ properties: ["openDirectory", "createDirectory"] });
+        if (dir) {
+          const path = await realpath(dir);
+          await store.update((d) => {
+            d.settings.downloadDir = path;
+          });
+        }
+        break;
+      }
+      case "settings":
+        await store.update((d) => {
+          const prev = d.settings,
+            s = { ...prev, ...c.settings };
+          if (!Number.isSafeInteger(s.batchSize) || s.batchSize < 1)
+            throw new Error("批量句数须为正整数");
+          const baseUrl = endpoint(s.baseUrl);
+          d.settings = {
+            ...prev,
+            ...options(s),
+            baseUrl,
+            provider: s.provider,
+            model: s.model,
+            appearance: s.appearance,
+            batchSize: s.batchSize,
+            exportFormat: s.exportFormat,
+          };
+          if (c.key !== undefined || baseUrl !== prev.baseUrl || s.provider !== prev.provider)
+            store.setKey(d, c.key?.trim() ?? "");
+        });
+        break;
+      case "testConnection":
+        await testConnection(store.state.settings, store.key(), this.shutdown.signal);
+        return "模型连接成功";
+      case "terms":
+        await store.update((d) => {
+          d.terms = c.terms.map(({ id, source, target, taskId }) => {
+            if (taskId) taskById(d.tasks, taskId);
+            if (!source.trim() || !target.trim()) throw new Error("请填写术语和译文");
+            return { id, source, target, taskId };
+          });
+        });
+        break;
+      case "open":
+        await this.patch(c.id, { opened: Date.now() });
+        return;
+      case "revealInFinder":
+        shell.showItemInFolder(await this.media(c.id));
+        return;
+      case "cancel":
+      case "pause": {
+        const job = this.jobs.get(c.id);
+        if (!job) {
+          if (c.type === "cancel" && this.task(c.id).paused) {
+            await this.patch(c.id, { state: "cancelled", paused: false });
+            return;
+          }
+          throw new Error("任务未在运行");
+        }
+        job.controller.abort(c.type);
+        await job.done;
+        return;
+      }
+      default: {
+        const { id } = c,
+          task = this.task(id);
+        if (this.locks.has(id) || (c.type === "delete" && this.waves.has(id)))
+          throw new Error("任务正在保存或导出");
+        if (this.jobs.has(id) || active(task)) throw new Error("请先停止正在运行的任务");
+        this.locks.add(id);
+        try {
+          switch (c.type) {
+            case "retry": {
+              if (task.state === "done") throw new Error("任务已完成");
+              const opts = options(c.options);
+              this.start(id, async (signal) => {
+                await this.patch(id, { options: opts, paused: false, error: undefined });
+                await this.pipeline(id, signal);
+              });
+              return;
+            }
+            case "translate":
+              if (!task.count || (!c.ids && task.count === task.reviewed) || c.ids?.length === 0)
+                throw new Error("没有需要翻译的字幕");
+              this.start(id, async (signal) =>
+                this.translate(id, await this.cues(id), signal, c.ids),
+              );
+              return;
+            case "delete":
+              await store.remove(id);
+              break;
+            case "edit": {
+              if (c.revision !== task.revision) throw new Error("字幕已更新，请重新编辑");
+              const cues = await this.cues(id),
+                ids = new Set(c.ids);
+              for (const row of cues)
+                if (ids.has(row.id)) {
+                  if (c.action === "edit") row.zh = c.zh?.trim() ?? "";
+                  if (c.action !== "delete") row.status = row.zh ? "reviewed" : "pending";
+                }
+              await this.save(
+                id,
+                c.action === "delete" ? cues.filter((row) => !ids.has(row.id)) : cues,
+              );
+              return;
+            }
+            case "resegment": {
+              if (c.revision !== task.revision) throw new Error("字幕已更新，请重新操作");
+              const cues = await this.cues(id);
+              const next = resegmentCues(cues);
+              await this.save(id, next);
+              return `已重新断句：${cues.length} 句 → ${next.length} 句`;
+            }
+            case "mergeCues": {
+              if (c.revision !== task.revision) throw new Error("字幕已更新，请重新操作");
+              if (c.ids.length < 2) throw new Error("请至少选择 2 句进行合并");
+              const cues = await this.cues(id);
+              const idSet = new Set(c.ids);
+              const picked = cues.filter((r) => idSet.has(r.id));
+              if (picked.length < 2) throw new Error("未找到足够的字幕行");
+              const first = picked[0]!;
+              const last = picked.at(-1)!;
+              const merged: SubtitleCue = {
+                id: first.id,
+                start: first.start,
+                end: Math.max(first.end, last.end),
+                en: picked
+                  .map((r) => r.en.trim())
+                  .filter(Boolean)
+                  .join(" "),
+                zh: picked
+                  .map((r) => r.zh.trim())
+                  .filter(Boolean)
+                  .join(""),
+                status: picked.every((r) => r.status === "reviewed")
+                  ? "reviewed"
+                  : picked.some((r) => r.zh.trim())
+                    ? "machine"
+                    : "pending",
+              };
+              const next: SubtitleCue[] = [];
+              let inserted = false;
+              for (const r of cues) {
+                if (idSet.has(r.id)) {
+                  if (!inserted) {
+                    next.push(merged);
+                    inserted = true;
+                  }
+                } else {
+                  next.push(r);
+                }
+              }
+              await this.save(
+                id,
+                next.map((r, i) => ({ ...r, id: i + 1 })),
+              );
+              return `已合并 ${picked.length} 句`;
+            }
+            case "splitCue": {
+              if (c.revision !== task.revision) throw new Error("字幕已更新，请重新操作");
+              const cues = await this.cues(id);
+              const idx = cues.findIndex((r) => r.id === c.cueId);
+              if (idx < 0) throw new Error("未找到指定字幕行");
+              const row = cues[idx]!;
+              const dur = row.end - row.start;
+              if (dur < 0.2) throw new Error("该句时长过短，无法拆分");
+              const at =
+                c.splitAt && c.splitAt > row.start + 0.08 && c.splitAt < row.end - 0.08
+                  ? c.splitAt
+                  : row.start + dur / 2;
+              const ratio = (at - row.start) / dur;
+              const splitText = (txt: string, space: boolean): [string, string] => {
+                const t = txt.trim();
+                if (!t) return ["", ""];
+                const mid = Math.max(1, Math.min(t.length - 1, Math.round(t.length * ratio)));
+                if (space) {
+                  const leftSpace = t.lastIndexOf(" ", mid);
+                  const rightSpace = t.indexOf(" ", mid);
+                  const cut = leftSpace > 0 ? leftSpace : rightSpace > 0 ? rightSpace : mid;
+                  return [t.slice(0, cut).trim(), t.slice(cut).trim()];
+                }
+                return [t.slice(0, mid).trim(), t.slice(mid).trim()];
+              };
+              const [en1, en2] = splitText(row.en, true);
+              const [zh1, zh2] = splitText(row.zh, false);
+              const next = [
+                ...cues.slice(0, idx),
+                { ...row, end: at, en: en1, zh: zh1 },
+                { ...row, start: at, en: en2, zh: zh2 },
+                ...cues.slice(idx + 1),
+              ].map((r, i) => ({ ...r, id: i + 1 }));
+              await this.save(id, next);
+              return "已拆分为两句";
+            }
+            case "replaceAll": {
+              if (c.revision !== task.revision) throw new Error("字幕已更新，请重新操作");
+              const find = c.find;
+              if (!find) throw new Error("请输入查找内容");
+              const cues = await this.cues(id);
+              let hits = 0;
+              for (const row of cues) {
+                if (row.zh.includes(find)) {
+                  row.zh = row.zh.replaceAll(find, c.replace);
+                  hits++;
+                }
+              }
+              if (!hits) return "未找到匹配的译文";
+              await this.save(id, cues);
+              return `已替换 ${hits} 句译文`;
+            }
+            case "shiftCues": {
+              if (c.revision !== task.revision) throw new Error("字幕已更新，请重新操作");
+              const cues = await this.cues(id);
+              if (!cues.length) throw new Error("没有可偏移的字幕");
+              await this.save(id, shiftCues(cues, c.offsetSec));
+              const sign = c.offsetSec > 0 ? "+" : "";
+              return `全片字幕已偏移 ${sign}${c.offsetSec.toFixed(1)}s`;
+            }
+            case "summarize": {
+              const cues = await this.cues(id);
+              const summary = await summarizeVideo(
+                task.title,
+                cues,
+                store.state.settings,
+                store.key(),
+                this.shutdown.signal,
+              );
+              await this.patch(id, { summary });
+              return `已生成总结与 ${summary.chapters.length} 个章节`;
+            }
+            case "importSubs": {
+              const {
+                filePaths: [file],
+              } = await dialog.showOpenDialog({
+                properties: ["openFile"],
+                filters: [{ name: "字幕", extensions: ["srt", "vtt"] }],
+              });
+              if (file) {
+                await this.save(id, await readSubs(file));
+                await this.patch(id, {
+                  state: "done",
+                  error: undefined,
+                  translationIds: undefined,
+                });
+              }
+              return;
+            }
+            case "export": {
+              const file = await this.media(id),
+                format = c.options.format;
+              if (!["mp4", "mkv", "ass", "srt", "md"].includes(format)) throw new Error("格式无效");
+              const { filePath } = await dialog.showSaveDialog({
+                defaultPath: join(dirname(file), basename(file) + ".sub." + format),
+                filters: [{ name: format, extensions: [format] }],
+              });
+              if (!filePath) return;
+              if (!filePath.toLowerCase().endsWith("." + format))
+                throw new Error("文件扩展名与导出格式不一致");
+              const target = resolve(await realpath(dirname(filePath)), basename(filePath));
+              if (this.outputs.has(target) || store.state.tasks.some((t) => t.file === target))
+                throw new Error("不能覆盖源视频或正在导出的文件");
+              this.outputs.add(target);
+              try {
+                await exportVideo(
+                  file,
+                  target,
+                  await this.cues(id),
+                  c.options,
+                  this.caps,
+                  this.shutdown.signal,
+                  { title: task.title, summary: task.summary },
+                );
+                return "已导出到 " + target;
+              } finally {
+                this.outputs.delete(target);
+              }
+            }
+          }
+        } finally {
+          this.locks.delete(id);
+        }
+      }
+    }
+    this.changed();
+  }
+}
