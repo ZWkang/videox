@@ -28,9 +28,10 @@
     "fmt:check": "oxfmt --check",
     "typecheck": "tsc --noEmit && bun --filter @snap/design typecheck && bun --filter @snap/desktop typecheck && bun --filter @snap/web typecheck",
     "secrets:check": "bun scripts/check-secrets.ts",
+    "guards:check": "bun scripts/check-architecture-guards.ts",
     "test": "bun test",
     "test:e2e": "bun run desktop:build && bun test ./apps/desktop/e2e/videox-player.e2e.ts",
-    "check": "bun run fmt:check && bun run lint && bun run typecheck && bun run secrets:check && bun test",
+    "check": "bun run fmt:check && bun run lint && bun run typecheck && bun run secrets:check && bun run guards:check && bun test",
     "prepare": "bun scripts/setup-git-hooks.ts"
   },
   "devDependencies": {
