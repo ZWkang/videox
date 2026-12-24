@@ -66,8 +66,8 @@ Get the latest prebuilt installers from the **[Official Download Page](https://z
 ## Requirements
 
 - [Bun](https://bun.sh) (`1.4.2+`)
-- **macOS** 13+ (Ventura or later)
-- [`yt-dlp`](https://github.com/yt-dlp/yt-dlp) and [`ffmpeg` / `ffprobe`](https://ffmpeg.org/) installed in `PATH` (e.g. `brew install yt-dlp ffmpeg`)
+- **macOS** 13+ (Apple Silicon) or **Windows** 10/11 (x64)
+- [`yt-dlp`](https://github.com/yt-dlp/yt-dlp) and [`ffmpeg` / `ffprobe`](https://ffmpeg.org/) installed in `PATH` (e.g. `brew install yt-dlp ffmpeg` on macOS, or `winget install yt-dlp.yt-dlp Gyan.FFmpeg` on Windows)
 - Optional: `mlx-whisper` (Apple Silicon recommended, one-click install inside **Settings → Local Tools**) or `whisper` CLI for offline transcription of videos without native subtitles
 
 ---

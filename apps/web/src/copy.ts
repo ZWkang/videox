@@ -132,7 +132,7 @@ export const WEB_COPY = {
     },
     headline: "把外语视频留在本地，按需配好双语字幕",
     subheadline:
-      "VideoX 将 yt-dlp、FFmpeg 与 Apple Silicon 本地 Whisper 整合进一个安静的 macOS 播放器。粘贴链接直接下载，需要看译文时再离线转写与翻译，支持宽屏影院与置顶画中画。",
+      "VideoX 将 yt-dlp、FFmpeg 与本地 Whisper 整合进一个安静的 macOS / Windows 桌面播放器。粘贴链接直接下载，需要看译文时再离线转写与翻译，支持宽屏影院与置顶画中画。",
     workflow: [
       {
         step: "01",
@@ -163,7 +163,7 @@ export const WEB_COPY = {
     depsBody: "需在系统 PATH 中安装 yt-dlp 与 ffmpeg（macOS 推荐使用 Homebrew）：",
     releaseNotesTitle: "最近版本更新",
     viewReleasePage: "查看 GitHub Release",
-    privacyNote: "所有视频文件、字幕缓存均存放在本地磁盘；翻译 API Key 加密存储于 macOS 钥匙串。",
+    privacyNote: "所有视频文件、字幕缓存均存放在本地磁盘；翻译 API Key 使用系统密钥存储加密保存。",
   },
   en: {
     downloadMac: "Download for macOS (Apple Silicon)",
@@ -193,7 +193,7 @@ export const WEB_COPY = {
     },
     headline: "Keep foreign videos local. Generate bilingual subtitles on demand.",
     subheadline:
-      "VideoX pairs yt-dlp, FFmpeg, and local Apple Silicon Whisper inside one focused macOS player. Paste a link to download, transcribe or translate only when you need it, and watch inline or in floating PiP.",
+      "VideoX pairs yt-dlp, FFmpeg, and local Whisper inside one focused macOS & Windows player. Paste a link to download, transcribe or translate only when you need it, and watch inline or in floating PiP.",
     workflow: [
       {
         step: "01",
@@ -225,7 +225,7 @@ export const WEB_COPY = {
     releaseNotesTitle: "Latest Release Notes",
     viewReleasePage: "View on GitHub",
     privacyNote:
-      "All downloaded videos and caches stay on your disk; API keys are encrypted in macOS Keychain.",
+      "All downloaded videos and caches stay on your disk; API keys are encrypted with OS-native credential storage.",
   },
 } as const;
 
