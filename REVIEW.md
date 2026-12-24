@@ -1,32 +1,30 @@
 # REVIEW.md
 
-Project-specific code review redlines for `snap`.
+Project-specific code review redlines for **VideoX**.
 
-- Prefer enforcing invariants via `oxlint`, TypeScript types, or regression tests over adding prose here. Every rule below covers a cross-cutting failure mode that static checks miss.
+- Prefer enforcing invariants via `oxlint`, `scripts/check-architecture-guards.ts`, TypeScript types, or unit/E2E tests over adding prose here. Every rule below covers a cross-cutting failure mode that static checks miss.
 
 ---
 
-## 1. Recording Lifecycle, Native Helper & Concurrency
+## 1. External Process Lifecycle & Cross-Platform Resolution
 
-- **[R-01] Serialize recording control & handle synchronous/failed process exit**: `start`, `pause`, `resume`, `stop`, `cancel`, and `kill` transitions must execute in strict FIFO order without re-entry. Verify behavior when the native helper exits synchronously before `stop` finishes, replays startup errors, or receives an `AbortSignal` mid-start; a failed `kill` must preserve process tracking rather than silently dropping it and causing orphan/lockout states.
-- **[R-02] Roll back multi-step overlay & mode transitions on every exit path**: Cross-mode handoffs (screenshot freeze-frame bridged to recording, restart countdown, fullscreen capture interrupting `revertToScreenshot`) must transition state in order, roll back on failure, clear stale targets, and hide/destroy bridged overlays across all start, cancel, and error paths without dismissing unrelated active overlays.
-- **[R-03] Report backend capabilities honestly; never silently fake support or cache transient probe failures**: Capability checks (paired `ffmpeg`/`ffprobe`, window capture, loopback vs. default microphone separation, baked-in cursor erasure, live mute) must surface honest state or reject explicitly. Transient capability/OCR probe failures must remain retryable while deduplicating concurrent probes.
+- **[R-01] Serialize task mutations & terminate child process trees cleanly**: Download, subtitle extraction, Whisper transcription, LLM translation, and FFmpeg export jobs must honor `AbortSignal` end-to-end without leaving orphan processes or stuck locks. On POSIX use detached process groups (`-pid`); on Windows terminate the entire tree (`taskkill /F /T /PID` with `windowsHide: true`).
+- **[R-02] Resolve external binaries honestly across macOS & Windows**: `binary-resolver.ts` must handle Windows `PATHEXT`/`.exe` suffixes, packaged `resources/bin`, and platform `PATH` conventions. Never silently fake tool support, never swallow non-zero exit codes or malformed output, and when `app.isPackaged` is `true`, never fall back to `cwd` dev directories.
 
-## 2. Privacy Redaction & Video Timeline
+## 2. Atomic Storage, Credentials & Crash Recovery
 
-- **[R-04] Burn redactions into every output surface with VFR & YUV420p boundary safety**: Exports, still-frame extraction (`extractFrame`), GIF posters, and split clips must apply all active redactions without leaking a single boundary frame. Under VFR or sub-frame start timestamps, expand redaction windows conservatively; even-align odd `yuv420p` crop edges and clamp `boxblur` luma/chroma radii on small crops so filters neither leak pixels nor crash.
-- **[R-05] Keep output-time vs. source-time conversions explicit & preserve cross-split effect continuity**: Inspector fields, timeline drag/trim/nudge, speed-adjusted multi-clip ranges (`0.5x`–`4x`), and native export filters must never mix output time and source time. Splitting a clip across a spanning spotlight, callout, or zoom must preserve seamless continuity at the seam, and effect semantics (e.g., video-only `0.2s` fade-in) must match UI copy.
+- **[R-03] Stage writes atomically, serialize mutations, and preserve corrupt data**: `state.json`, per-task cue files, posters, and exported media must write to a temp path, verify non-empty output, and swap atomically under `Store.update` serialization. On corrupt JSON, copy to a `.bak` file instead of wiping user data; never delete a task whose job or waveform lock is still active.
+- **[R-04] Protect API keys & restrict LLM endpoints**: Encrypt LLM API keys exclusively via Electron `safeStorage` and reject saving plaintext when OS encryption is unavailable. Redact keys from error logs/messages, and restrict LLM `baseUrl` endpoints to `https:` or local loopback `http://` (`localhost`, `127.0.0.1`, `[::1]`) with `redirect: "error"`.
 
-## 3. Atomic Storage, Export & Crash Recovery
+## 3. Media Protocol, Path Safety & Subtitle/Export Integrity
 
-- **[R-06] Stage writes atomically, serialize mutations, and preserve corrupt data for recovery**: Exports, Save-As renames, `index.json` updates, and clipboard export writes must write to a temp path, verify output, and swap atomically under serialized mutation/lock guards. Never delete a locked/in-use item; on corrupt metadata or damaged recording segments, keep a `.bak` or quarantine bad segments for partial recovery instead of wiping user media.
-- **[R-07] Validate IDs, media URLs, and packaged binary paths**: Reject unsafe `itemId` values, untrusted `savedPath` writes, and path traversal in custom media protocol URLs (while preserving legacy GIF URL compatibility). When `app.isPackaged` is `true`, never fall back to `cwd` dev directories to resolve helpers or binaries.
+- **[R-05] Validate task IDs, cross-platform paths, and `videox-media://` URLs**: Reject non-UUID task IDs, path traversal, symlink escapes, and overwriting source videos during export. Use cross-platform normalized path comparisons (`isSamePath`, `isOutputInTaskDir`) so Windows backslashes and drive-letter casing work reliably without relaxing directory confinement.
+- **[R-06] Keep subtitle edits, timestamps, and FFmpeg exports deterministic**: Enforce optimistic `revision` checks on cue mutations (`edit`, `mergeCues`, `splitCue`, `resegment`, `replaceAll`, `shiftCues`). For burned-in MP4 exports, require `libass` support, even-align `yuv420p` dimensions (`pad=ceil(iw/2)*2:ceil(ih/2)*2`), and `ffprobe`-verify exported media before atomic swap.
 
-## 4. Window Geometry, DPI & IPC Delivery
+## 4. Player Windows, Renderer Security & IPC
 
-- **[R-08] Keep logical points, Retina/DPI pixels, and exact aspect ratios aligned**: Pin windows, canvas fit/pan, inline text editors, and capture-target restore on resume must distinguish logical points from physical pixels (e.g., verifying rendered PNG IHDR dimensions) and clamp to 2D `workArea` bounds without stretching aspect ratios or introducing translucent edge artifacts.
-- **[R-09] Make cold-start & reload IPC delivery lossless and deduplicated**: For independent windows (HUD, Overlay, Preview), gate initial state, meter updates, and consecutive error toasts across `did-finish-load`, renderer `getState()`, and window reload so cold-start events queue in FIFO order, deliver exactly once, and resume cleanly after reload.
-- **[R-10] Enforce Electron sandbox & strict external-process error handling**: Preserve `contextIsolation: true`, `nodeIntegration: false`, and `sandbox: true` on renderer windows. All Swift helper, FFmpeg, and platform CLI calls must check exit codes and structured output (rejecting empty or non-ok payloads) rather than swallowing failures.
+- **[R-07] Enforce Electron sandbox, trusted IPC senders & external URL allowlist**: Keep `contextIsolation: true`, `nodeIntegration: false`, and `sandbox: true` on all renderer windows (enforced by `scripts/check-architecture-guards.ts`). Verify `event.sender` and `event.senderFrame === mainFrame` for main and player windows, deny `window.open` / `will-navigate`, and allow only `https:` URLs in `openExternal`.
+- **[R-08] Keep theater ↔ floating/PiP player handoff and bounds consistent**: Sync playback position, speed (`0.75×`–`3×`), volume/mute state, and subtitle style across in-app theater and standalone/PiP windows. Clamp window bounds to `display.workArea` without distorting aspect ratio, and ensure file-drag overlays and hover controls (`PlayerVolumeControl`) always dismiss cleanly on leave/blur/Esc.
 
 ---
 
@@ -34,6 +32,6 @@ Project-specific code review redlines for `snap`.
 
 Before adding, editing, or pruning a rule in this file:
 
-1. Check whether `oxlint`, TypeScript types, or a unit test can enforce it deterministically first.
+1. Check whether `oxlint`, `scripts/check-architecture-guards.ts`, TypeScript types, or a unit test can enforce it deterministically first.
 2. Write general failure patterns, never single-PR or single-filename hacks.
 3. Validate that any new rule improves catch rate without introducing false-positive noise.
