@@ -5,12 +5,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import {
-  applySnapUrlTypesToPlist,
-  buildSnapBundleUrlTypes,
+  applyVideoXUrlTypesToPlist,
+  BUNDLE_ID,
+  buildVideoXBundleUrlTypes,
   parseCodeSigningIdentities,
   PREFERRED_LOCAL_CERT_NAME,
+  renderVideoXIconPng,
   selectCodeSigningIdentity,
-  SNAP_URL_SCHEME,
+  VIDEOX_URL_SCHEME,
 } from "./package-mac-app";
 
 const execFileAsync = promisify(execFile);
@@ -43,7 +45,7 @@ Policy: Code Signing
     });
   });
 
-  test("prefers Snap Local Dev valid identity over Apple Development and supports env override", () => {
+  test("prefers VideoX Local Dev valid identity over Apple Development and supports env override", () => {
     const valid = [
       {
         sha1: "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
@@ -80,7 +82,7 @@ Policy: Code Signing
     expect(explicitByName.source).toBe("env");
   });
 
-  test("uses local self-signed Snap Local Dev cert even when untrusted, while ignoring revoked/expired certs", () => {
+  test("uses local self-signed VideoX Local Dev cert even when untrusted, while ignoring revoked/expired certs", () => {
     const untrustedLocal = [
       {
         sha1: "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC",
@@ -113,7 +115,6 @@ Policy: Code Signing
     expect(fallback.isAdHoc).toBe(true);
     expect(fallback.source).toBe("adhoc");
 
-    // Env override skips expired certificates when a usable local cert shares the name
     const envWithExpiredFirst = selectCodeSigningIdentity({
       envIdentity: PREFERRED_LOCAL_CERT_NAME,
       validIdentities: [],
@@ -134,20 +135,25 @@ Policy: Code Signing
   });
 });
 
-describe("package-mac-app Info.plist CFBundleURLTypes", () => {
-  test("builds snap CFBundleURLTypes entry", () => {
-    expect(buildSnapBundleUrlTypes()).toEqual([
+describe("package-mac-app Info.plist & icon generation", () => {
+  test("builds VideoX CFBundleURLTypes entry and valid PNG icon buffer", () => {
+    expect(buildVideoXBundleUrlTypes()).toEqual([
       {
         CFBundleTypeRole: "Viewer",
-        CFBundleURLName: "com.snap.desktop",
-        CFBundleURLSchemes: [SNAP_URL_SCHEME],
+        CFBundleURLName: BUNDLE_ID,
+        CFBundleURLSchemes: [VIDEOX_URL_SCHEME],
       },
     ]);
+
+    const png = renderVideoXIconPng(64);
+    expect(png.subarray(0, 8)).toEqual(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+    expect(png.readUInt32BE(16)).toBe(64);
+    expect(png.readUInt32BE(20)).toBe(64);
   });
 
-  test("writes valid CFBundleURLTypes into a real macOS Info.plist", async () => {
+  test("writes valid VideoX CFBundleURLTypes into a real macOS Info.plist", async () => {
     if (process.platform !== "darwin") return;
-    const dir = await mkdtemp(join(tmpdir(), "snap-plist-"));
+    const dir = await mkdtemp(join(tmpdir(), "videox-plist-"));
     try {
       const plistPath = join(dir, "Info.plist");
       await writeFile(
@@ -157,14 +163,14 @@ describe("package-mac-app Info.plist CFBundleURLTypes", () => {
 <plist version="1.0">
 <dict>
   <key>CFBundleIdentifier</key>
-  <string>com.snap.desktop</string>
+  <string>${BUNDLE_ID}</string>
 </dict>
 </plist>
 `,
         "utf8",
       );
 
-      await applySnapUrlTypesToPlist(plistPath);
+      await applyVideoXUrlTypesToPlist(plistPath);
       await execFileAsync("/usr/bin/plutil", ["-lint", plistPath]);
       const { stdout } = await execFileAsync("/usr/bin/plutil", [
         "-convert",
@@ -183,8 +189,8 @@ describe("package-mac-app Info.plist CFBundleURLTypes", () => {
       expect(parsed.CFBundleURLTypes).toEqual([
         {
           CFBundleTypeRole: "Viewer",
-          CFBundleURLName: "com.snap.desktop",
-          CFBundleURLSchemes: ["snap"],
+          CFBundleURLName: "com.videox.desktop",
+          CFBundleURLSchemes: ["videox"],
         },
       ]);
     } finally {

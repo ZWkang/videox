@@ -31,8 +31,8 @@ jobs:
         shell: pwsh
         run: |
           bun run desktop:win
-          $exe = Get-ChildItem -Path "apps/desktop/dist/snap-win32-*/snap.exe" -ErrorAction Stop | Select-Object -First 1
-          if (-not $exe) { throw "Missing packaged snap.exe" }
+          $exe = Get-ChildItem -Path "apps/desktop/dist/VideoX-win32-*/VideoX.exe" -ErrorAction Stop | Select-Object -First 1
+          if (-not $exe) { throw "Missing packaged VideoX.exe" }
           Write-Host "Verified packaged Windows binary: $($exe.FullName)"
       - name: Check commit messages
         if: matrix.os == 'ubuntu-latest'

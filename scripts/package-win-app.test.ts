@@ -2,13 +2,13 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { describe, it } from "node:test";
 import { packageWindowsApp } from "./package-win-app";
 
 describe("package-win-app portable bundler", () => {
-  it("packages snap.exe, removes default_app.asar, copies out/, and bundles optional ffmpeg", async () => {
-    const workDir = await mkdtemp(join(tmpdir(), "snap-pkg-win-test-"));
+  it("packages VideoX.exe, removes default_app.asar, copies out/, and bundles optional ffmpeg", async () => {
+    const workDir = await mkdtemp(join(tmpdir(), "videox-pkg-win-test-"));
     try {
       const electronDistDir = join(workDir, "electron-dist");
       const desktopOutDir = join(workDir, "out");
@@ -20,7 +20,7 @@ describe("package-win-app portable bundler", () => {
       await writeFile(join(electronDistDir, "resources", "default_app.asar"), "default-asar");
 
       await mkdir(join(desktopOutDir, "main"), { recursive: true });
-      await writeFile(join(desktopOutDir, "main", "index.js"), "console.log('snap');");
+      await writeFile(join(desktopOutDir, "main", "index.js"), "console.log('VideoX');");
 
       await mkdir(desktopBinDir, { recursive: true });
       await writeFile(join(desktopBinDir, "ffmpeg.exe"), "fake-ffmpeg");
@@ -36,8 +36,11 @@ describe("package-win-app portable bundler", () => {
         env: {},
       });
 
+      assert.equal(basename(result.outputDir), "VideoX-win32-x64");
+      assert.equal(basename(result.executablePath), "VideoX.exe");
       assert.equal(existsSync(result.executablePath), true);
       assert.equal(existsSync(join(result.outputDir, "electron.exe")), false);
+      assert.equal(existsSync(join(result.outputDir, "snap.exe")), false);
       assert.equal(existsSync(join(result.outputDir, "resources", "default_app.asar")), false);
       assert.equal(
         existsSync(join(result.outputDir, "resources", "app", "out", "main", "index.js")),
@@ -49,8 +52,9 @@ describe("package-win-app portable bundler", () => {
 
       const manifest = JSON.parse(
         await readFile(join(result.outputDir, "resources", "app", "package.json"), "utf8"),
-      ) as { name: string; main: string; type: string };
-      assert.equal(manifest.name, "snap");
+      ) as { name: string; productName: string; main: string; type: string };
+      assert.equal(manifest.name, "videox");
+      assert.equal(manifest.productName, "VideoX");
       assert.equal(manifest.main, "./out/main/index.js");
       assert.equal(manifest.type, "module");
     } finally {
@@ -59,7 +63,7 @@ describe("package-win-app portable bundler", () => {
   });
 
   it("auto-invokes ensureElectron when electron.exe is missing and rejects unpaired ffmpeg/ffprobe", async () => {
-    const workDir = await mkdtemp(join(tmpdir(), "snap-pkg-win-install-test-"));
+    const workDir = await mkdtemp(join(tmpdir(), "videox-pkg-win-install-test-"));
     try {
       const electronDistDir = join(workDir, "electron-dist");
       const desktopOutDir = join(workDir, "out");
@@ -67,7 +71,7 @@ describe("package-win-app portable bundler", () => {
       const distDir = join(workDir, "dist");
 
       await mkdir(join(desktopOutDir, "main"), { recursive: true });
-      await writeFile(join(desktopOutDir, "main", "index.js"), "console.log('snap');");
+      await writeFile(join(desktopOutDir, "main", "index.js"), "console.log('VideoX');");
 
       let installCalls = 0;
       const result = await packageWindowsApp({

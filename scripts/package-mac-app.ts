@@ -12,12 +12,14 @@ const execFileAsync = promisify(execFile);
 const REPO_ROOT = resolve(import.meta.dirname, "..");
 const DESKTOP_DIR = join(REPO_ROOT, "apps", "desktop");
 const DESKTOP_OUT_DIR = join(DESKTOP_DIR, "out");
-const DESKTOP_HELPER_BINARY = join(DESKTOP_DIR, "resources", "bin", "snap-helper");
+const DESKTOP_HELPER_BINARY = join(DESKTOP_DIR, "resources", "bin", "videox-helper");
 const DIST_DIR = join(DESKTOP_DIR, "dist");
-const TARGET_APP_DIR = join(DIST_DIR, "snap.app");
 
-const BUNDLE_ID = "com.snap.desktop";
-const APP_NAME = "snap";
+export const BUNDLE_ID = "com.videox.desktop";
+export const APP_NAME = "VideoX";
+const PACKAGE_NAME = "videox";
+const TARGET_APP_DIR = join(DIST_DIR, `${APP_NAME}.app`);
+const LEGACY_SNAP_APP_DIR = join(DIST_DIR, "snap.app");
 
 function resolveAppVersion(): string {
   const envVer = process.env.VIDEOX_RELEASE_VERSION?.trim().replace(/^v/i, "");
@@ -34,8 +36,8 @@ function resolveAppVersion(): string {
 }
 
 const APP_VERSION = resolveAppVersion();
-export const SNAP_URL_SCHEME = "snap";
-export const PREFERRED_LOCAL_CERT_NAME = "Snap Local Dev";
+export const VIDEOX_URL_SCHEME = "videox";
+export const PREFERRED_LOCAL_CERT_NAME = "VideoX Local Dev";
 
 export interface MacBundleUrlType {
   readonly CFBundleTypeRole: "Viewer";
@@ -43,12 +45,14 @@ export interface MacBundleUrlType {
   readonly CFBundleURLSchemes: readonly string[];
 }
 
-export function buildSnapBundleUrlTypes(bundleId: string = BUNDLE_ID): readonly MacBundleUrlType[] {
+export function buildVideoXBundleUrlTypes(
+  bundleId: string = BUNDLE_ID,
+): readonly MacBundleUrlType[] {
   return [
     {
       CFBundleTypeRole: "Viewer",
       CFBundleURLName: bundleId,
-      CFBundleURLSchemes: [SNAP_URL_SCHEME],
+      CFBundleURLSchemes: [VIDEOX_URL_SCHEME],
     },
   ];
 }
@@ -129,7 +133,7 @@ export function selectCodeSigningIdentity(options: {
     validIdentities.find((id) => id.name.toLowerCase() === preferredLower) ??
     validIdentities.find((id) => id.name.startsWith("Apple Development:")) ??
     validIdentities.find((id) => id.name.startsWith("Developer ID Application:")) ??
-    validIdentities.find((id) => id.name.toLowerCase().includes("snap"));
+    validIdentities.find((id) => id.name.toLowerCase().includes("videox"));
 
   if (preferredValid) {
     return {
@@ -175,7 +179,7 @@ async function resolveCodeSigningIdentity(): Promise<ResolvedCodeSigningIdentity
     queryKeychainIdentities(false),
   ]);
   return selectCodeSigningIdentity({
-    envIdentity: process.env.SNAP_CODESIGN_IDENTITY,
+    envIdentity: process.env.VIDEOX_CODESIGN_IDENTITY ?? process.env.SNAP_CODESIGN_IDENTITY,
     validIdentities,
     allIdentities,
   });
@@ -261,6 +265,10 @@ function clampByte(value: number): number {
   return Math.max(0, Math.min(255, Math.round(value)));
 }
 
+function clamp01(value: number): number {
+  return Math.max(0, Math.min(1, value));
+}
+
 function sdfRoundedRect(
   px: number,
   py: number,
@@ -277,47 +285,67 @@ function sdfRoundedRect(
   return outside + inside - radius;
 }
 
-function sdfSegment(
+function sdfTriangle(
   px: number,
   py: number,
   ax: number,
   ay: number,
   bx: number,
   by: number,
+  cx: number,
+  cy: number,
 ): number {
-  const pax = px - ax;
-  const pay = py - ay;
-  const bax = bx - ax;
-  const bay = by - ay;
-  const denom = bax * bax + bay * bay;
-  const t = denom > 0 ? Math.max(0, Math.min(1, (pax * bax + pay * bay) / denom)) : 0;
-  return Math.hypot(pax - bax * t, pay - bay * t);
+  const e0x = bx - ax;
+  const e0y = by - ay;
+  const e1x = cx - bx;
+  const e1y = cy - by;
+  const e2x = ax - cx;
+  const e2y = ay - cy;
+
+  const v0x = px - ax;
+  const v0y = py - ay;
+  const v1x = px - bx;
+  const v1y = py - by;
+  const v2x = px - cx;
+  const v2y = py - cy;
+
+  const t0 = clamp01((v0x * e0x + v0y * e0y) / (e0x * e0x + e0y * e0y));
+  const t1 = clamp01((v1x * e1x + v1y * e1y) / (e1x * e1x + e1y * e1y));
+  const t2 = clamp01((v2x * e2x + v2y * e2y) / (e2x * e2x + e2y * e2y));
+
+  const pq0x = v0x - e0x * t0;
+  const pq0y = v0y - e0y * t0;
+  const pq1x = v1x - e1x * t1;
+  const pq1y = v1y - e1y * t1;
+  const pq2x = v2x - e2x * t2;
+  const pq2y = v2y - e2y * t2;
+
+  const s = Math.sign(e0x * e2y - e0y * e2x) || 1;
+  const dSq = Math.min(
+    pq0x * pq0x + pq0y * pq0y,
+    pq1x * pq1x + pq1y * pq1y,
+    pq2x * pq2x + pq2y * pq2y,
+  );
+  const minEdgeSign = Math.min(
+    s * (v0x * e0y - v0y * e0x),
+    s * (v1x * e1y - v1y * e1x),
+    s * (v2x * e2y - v2y * e2x),
+  );
+  return -Math.sqrt(dSq) * (minEdgeSign >= 0 ? 1 : -1);
 }
 
-function renderSnapIconPng(size: number): Buffer {
+/**
+ * Renders VideoX macOS Big Sur+ squircle app icon:
+ * Ice-blue brand squircle (#8AD0FF -> #7CC4FF -> #4E9AE6) with deep-navy (#071829)
+ * speech/subtitle caption bubble matching the VideoX desktop & web brand logo.
+ */
+export function renderVideoXIconPng(size: number): Buffer {
   const rgba = new Uint8Array(size * size * 4);
   const half = size / 2;
-  // Standard macOS Big Sur+ icon inset (~9.5% margin around the squircle)
   const squircleHalf = size * 0.405;
   const squircleRadius = size * 0.185;
-  const borderWidth = Math.max(1, size * 0.014);
-
-  const reticleMin = size * 0.285;
-  const reticleMax = size - reticleMin;
-  const arm = size * 0.13;
-  const strokeRadius = Math.max(0.75, size * 0.025);
-  const dotRadius = Math.max(1.1, size * 0.058);
-
-  const segments: readonly (readonly [number, number, number, number])[] = [
-    [reticleMin, reticleMin + arm, reticleMin, reticleMin],
-    [reticleMin, reticleMin, reticleMin + arm, reticleMin],
-    [reticleMax - arm, reticleMin, reticleMax, reticleMin],
-    [reticleMax, reticleMin, reticleMax, reticleMin + arm],
-    [reticleMax, reticleMax - arm, reticleMax, reticleMax],
-    [reticleMax, reticleMax, reticleMax - arm, reticleMax],
-    [reticleMin + arm, reticleMax, reticleMin, reticleMax],
-    [reticleMin, reticleMax, reticleMin, reticleMax - arm],
-  ];
+  const borderWidth = Math.max(1, size * 0.013);
+  const normScale = size / 16;
 
   for (let y = 0; y < size; y += 1) {
     for (let x = 0; x < size; x += 1) {
@@ -332,33 +360,38 @@ function renderSnapIconPng(size: number): Buffer {
         squircleHalf,
         squircleRadius,
       );
-      const boxAlpha = Math.max(0, Math.min(1, 0.5 - boxDist));
+      const boxAlpha = clamp01(0.5 - boxDist);
       if (boxAlpha <= 0) continue;
 
-      // Subtle top-down sheen + crisp 1px white hairline border on Pure Black #0a0a0a
-      const verticalNorm = Math.max(
-        0,
-        Math.min(1, (py - (half - squircleHalf)) / (squircleHalf * 2)),
-      );
-      const baseBg = 18 - verticalNorm * 10;
-      const borderAlpha =
-        Math.max(0, Math.min(1, 1 - Math.abs(boxDist + borderWidth * 0.8) / borderWidth)) * 0.26;
+      const t = clamp01((py - (half - squircleHalf)) / (squircleHalf * 2));
+      let bgR = 142 * (1 - t) + 78 * t;
+      let bgG = 210 * (1 - t) + 154 * t;
+      let bgB = 255 * (1 - t) + 230 * t;
 
-      let minDist = Math.hypot(px - half, py - half) - dotRadius;
-      for (const [ax, ay, bx, by] of segments) {
-        const d = sdfSegment(px, py, ax, ay, bx, by) - strokeRadius;
-        if (d < minDist) minDist = d;
-      }
-      const fgCov = Math.max(0, Math.min(1, 0.5 - minDist));
+      // Subtle inner sheen highlight along squircle border
+      const borderCov =
+        clamp01(1 - Math.abs(boxDist + borderWidth * 0.75) / borderWidth) * (0.34 * (1 - t * 0.65));
+      bgR = bgR * (1 - borderCov) + 255 * borderCov;
+      bgG = bgG * (1 - borderCov) + 255 * borderCov;
+      bgB = bgB * (1 - borderCov) + 255 * borderCov;
 
-      const withBorder = baseBg * (1 - borderAlpha) + 255 * borderAlpha;
-      const gray = clampByte(withBorder * (1 - fgCov) + 250 * fgCov);
+      // VideoX subtitle bubble glyph in 16x16 brand coordinates
+      const nx = (px / size) * 16;
+      const ny = (py / size) * 16;
+      const bodyDist = sdfRoundedRect(nx, ny, 8.0, 6.55, 3.85, 2.25, 0.72);
+      const tailDist = sdfTriangle(nx, ny, 5.7, 8.3, 5.7, 11.3, 8.55, 8.3);
+      const glyphDistPx = Math.min(bodyDist, tailDist) * normScale;
+      const fgCov = clamp01(0.5 - glyphDistPx);
+
+      const outR = clampByte(bgR * (1 - fgCov) + 7 * fgCov);
+      const outG = clampByte(bgG * (1 - fgCov) + 24 * fgCov);
+      const outB = clampByte(bgB * (1 - fgCov) + 41 * fgCov);
       const alpha = clampByte(boxAlpha * 255);
 
       const offset = (y * size + x) * 4;
-      rgba[offset] = gray;
-      rgba[offset + 1] = gray;
-      rgba[offset + 2] = gray;
+      rgba[offset] = outR;
+      rgba[offset + 1] = outG;
+      rgba[offset + 2] = outB;
       rgba[offset + 3] = alpha;
     }
   }
@@ -367,15 +400,15 @@ function renderSnapIconPng(size: number): Buffer {
 }
 
 async function generateIcns(outputIcnsPath: string): Promise<void> {
-  const workDir = await mkdtemp(join(tmpdir(), "snap-icns-"));
-  const iconsetDir = join(workDir, "snap.iconset");
+  const workDir = await mkdtemp(join(tmpdir(), "videox-icns-"));
+  const iconsetDir = join(workDir, `${APP_NAME}.iconset`);
   try {
     await mkdir(iconsetDir, { recursive: true });
     const cache = new Map<number, Buffer>();
     for (const entry of ICONSET_ENTRIES) {
       let png = cache.get(entry.size);
       if (!png) {
-        png = renderSnapIconPng(entry.size);
+        png = renderVideoXIconPng(entry.size);
         cache.set(entry.size, png);
       }
       await writeFile(join(iconsetDir, entry.fileName), png);
@@ -395,7 +428,11 @@ async function setPlistValue(
   await execFileAsync("/usr/bin/plutil", ["-replace", key, `-${type}`, value, plistPath]);
 }
 
-export async function applySnapUrlTypesToPlist(
+async function removePlistKeyIfPresent(plistPath: string, key: string): Promise<void> {
+  await execFileAsync("/usr/bin/plutil", ["-remove", key, plistPath]).catch(() => undefined);
+}
+
+export async function applyVideoXUrlTypesToPlist(
   plistPath: string,
   bundleId: string = BUNDLE_ID,
 ): Promise<void> {
@@ -403,7 +440,7 @@ export async function applySnapUrlTypesToPlist(
     "-replace",
     "CFBundleURLTypes",
     "-json",
-    JSON.stringify(buildSnapBundleUrlTypes(bundleId)),
+    JSON.stringify(buildVideoXBundleUrlTypes(bundleId)),
     plistPath,
   ]);
 }
@@ -472,7 +509,7 @@ async function main(): Promise<void> {
     let targetHelperBinary: string | null = null;
     if (hasNativeHelper) {
       await mkdir(helpersDir, { recursive: true });
-      targetHelperBinary = join(helpersDir, "snap-helper");
+      targetHelperBinary = join(helpersDir, "videox-helper");
       await copyFile(DESKTOP_HELPER_BINARY, targetHelperBinary);
       await chmod(targetHelperBinary, 0o755);
     }
@@ -481,7 +518,8 @@ async function main(): Promise<void> {
     await cp(DESKTOP_OUT_DIR, join(appResourcesDir, "out"), { recursive: true });
 
     const packagedManifest = {
-      name: APP_NAME,
+      name: PACKAGE_NAME,
+      productName: APP_NAME,
       version: APP_VERSION,
       private: true,
       type: "module",
@@ -496,6 +534,8 @@ async function main(): Promise<void> {
     await generateIcns(join(resourcesDir, `${APP_NAME}.icns`));
 
     const infoPlistPath = join(contentsDir, "Info.plist");
+    await removePlistKeyIfPresent(infoPlistPath, "ElectronAsarIntegrity");
+    await removePlistKeyIfPresent(infoPlistPath, "NSScreenCaptureUsageDescription");
     await setPlistValue(infoPlistPath, "CFBundleName", "string", APP_NAME);
     await setPlistValue(infoPlistPath, "CFBundleDisplayName", "string", APP_NAME);
     await setPlistValue(infoPlistPath, "CFBundleExecutable", "string", APP_NAME);
@@ -505,22 +545,21 @@ async function main(): Promise<void> {
     await setPlistValue(infoPlistPath, "CFBundleIconFile", "string", APP_NAME);
     await setPlistValue(
       infoPlistPath,
-      "NSScreenCaptureUsageDescription",
+      "LSApplicationCategoryType",
       "string",
-      "snap 需要屏幕录制权限以捕获屏幕区域、识别窗口边界与离线 OCR。所有数据仅保存在本机。",
+      "public.app-category.video",
     );
     await setPlistValue(
       infoPlistPath,
       "NSMicrophoneUsageDescription",
       "string",
-      "snap 仅在你手动开启麦克风录音或测试音量时使用麦克风。所有音频仅保存在本机。",
+      "VideoX 仅在本地音视频播放与离线字幕处理时访问音频。所有数据仅保存在本机。",
     );
     await setPlistValue(infoPlistPath, "ApplePersistenceIgnoreState", "bool", "true");
-    await applySnapUrlTypesToPlist(infoPlistPath, BUNDLE_ID);
+    await applyVideoXUrlTypesToPlist(infoPlistPath, BUNDLE_ID);
 
     const signing = await resolveCodeSigningIdentity();
 
-    // Sign nested frameworks first, optionally bind snap-helper, then seal outer app bundle
     await execFileAsync("/usr/bin/codesign", [
       "--force",
       "--deep",
@@ -548,13 +587,14 @@ async function main(): Promise<void> {
     ]);
     await execFileAsync("/usr/bin/codesign", ["--verify", "--deep", "--strict", stagedAppDir]);
 
+    await rm(LEGACY_SNAP_APP_DIR, { recursive: true, force: true });
     await rm(TARGET_APP_DIR, { recursive: true, force: true });
     await rename(stagedAppDir, TARGET_APP_DIR);
 
     console.log(`Built standalone macOS app: ${TARGET_APP_DIR}`);
     if (signing.isAdHoc) {
       console.log(
-        `[codesign] Signed with ad-hoc identity ("-"). macOS TCC permissions reset on rebuild; create a local Code Signing certificate named "${PREFERRED_LOCAL_CERT_NAME}" in Keychain Access (or set SNAP_CODESIGN_IDENTITY) to persist permissions across rebuilds.`,
+        `[codesign] Signed with ad-hoc identity ("-"). macOS TCC permissions reset on rebuild; create a local Code Signing certificate named "${PREFERRED_LOCAL_CERT_NAME}" in Keychain Access (or set VIDEOX_CODESIGN_IDENTITY) to persist permissions across rebuilds.`,
       );
     } else {
       const trustNote =

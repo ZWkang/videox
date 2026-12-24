@@ -14,7 +14,8 @@ const DEFAULT_DIST_DIR = join(DESKTOP_DIR, "dist");
 const DEFAULT_ELECTRON_PACKAGE_DIR = join(DESKTOP_DIR, "node_modules", "electron");
 const DEFAULT_ELECTRON_DIST_DIR = join(DEFAULT_ELECTRON_PACKAGE_DIR, "dist");
 
-const APP_NAME = "snap";
+export const APP_NAME = "VideoX";
+const PACKAGE_NAME = "videox";
 
 function resolveAppVersion(): string {
   const envVer = process.env.VIDEOX_RELEASE_VERSION?.trim().replace(/^v/i, "");
@@ -122,6 +123,7 @@ export async function packageWindowsApp(
   }
 
   const targetDir = join(distDir, `${APP_NAME}-win32-${arch}`);
+  const legacySnapDir = join(distDir, `snap-win32-${arch}`);
   const stagedDir = `${targetDir}.tmp-${process.pid}`;
 
   await mkdir(distDir, { recursive: true });
@@ -139,7 +141,8 @@ export async function packageWindowsApp(
     await cp(desktopOutDir, join(appResourcesDir, "out"), { recursive: true });
 
     const packagedManifest = {
-      name: APP_NAME,
+      name: PACKAGE_NAME,
+      productName: APP_NAME,
       version: APP_VERSION,
       private: true,
       type: "module",
@@ -152,8 +155,16 @@ export async function packageWindowsApp(
     );
 
     const bundledBinaries: string[] = [];
-    let ffmpegSource = resolveOptionalBinary(env.SNAP_FFMPEG_PATH, desktopBinDir, "ffmpeg.exe");
-    let ffprobeSource = resolveOptionalBinary(env.SNAP_FFPROBE_PATH, desktopBinDir, "ffprobe.exe");
+    let ffmpegSource = resolveOptionalBinary(
+      env.VIDEOX_FFMPEG_PATH ?? env.SNAP_FFMPEG_PATH,
+      desktopBinDir,
+      "ffmpeg.exe",
+    );
+    let ffprobeSource = resolveOptionalBinary(
+      env.VIDEOX_FFPROBE_PATH ?? env.SNAP_FFPROBE_PATH,
+      desktopBinDir,
+      "ffprobe.exe",
+    );
     if (ffmpegSource && !ffprobeSource) {
       const siblingProbe = join(dirname(ffmpegSource), "ffprobe.exe");
       if (existsSync(siblingProbe)) {
@@ -187,6 +198,7 @@ export async function packageWindowsApp(
       }
     }
 
+    await rm(legacySnapDir, { recursive: true, force: true });
     await rm(targetDir, { recursive: true, force: true });
     await rename(stagedDir, targetDir);
 
@@ -209,7 +221,7 @@ if (import.meta.main) {
         console.log(`[desktop:win] Bundled binaries: ${result.bundledBinaries.join(", ")}`);
       } else {
         console.log(
-          "[desktop:win] ffmpeg.exe/ffprobe.exe not bundled (place both in apps/desktop/resources/bin or set SNAP_FFMPEG_PATH / SNAP_FFPROBE_PATH to bundle them; otherwise runtime uses system PATH).",
+          "[desktop:win] ffmpeg.exe/ffprobe.exe not bundled (place both in apps/desktop/resources/bin or set VIDEOX_FFMPEG_PATH / VIDEOX_FFPROBE_PATH to bundle them; otherwise runtime uses system PATH).",
         );
       }
     })

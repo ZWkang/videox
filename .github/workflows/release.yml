@@ -41,7 +41,7 @@ jobs:
       - name: Build and package macOS release
         if: matrix.platform == 'darwin'
         env:
-          SNAP_CODESIGN_IDENTITY: "-"
+          VIDEOX_CODESIGN_IDENTITY: "-"
         run: |
           bun run desktop:app
           bun run desktop:release

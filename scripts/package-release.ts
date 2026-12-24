@@ -48,7 +48,7 @@ async function sha256File(filePath: string): Promise<string> {
 }
 
 async function packageMacRelease(version: string, arch: string): Promise<string[]> {
-  const sourceApp = join(DIST_DIR, "snap.app");
+  const sourceApp = join(DIST_DIR, `${PRODUCT_NAME}.app`);
   if (!existsSync(sourceApp)) {
     throw new Error(
       `macOS app bundle not found at ${sourceApp}. Run \`bun run desktop:app\` first.`,
@@ -108,7 +108,7 @@ async function packageMacRelease(version: string, arch: string): Promise<string[
 }
 
 async function packageWindowsRelease(version: string, arch: string): Promise<string[]> {
-  const sourceDir = join(DIST_DIR, `snap-win32-${arch}`);
+  const sourceDir = join(DIST_DIR, `${PRODUCT_NAME}-win32-${arch}`);
   if (!existsSync(sourceDir)) {
     throw new Error(
       `Windows portable directory not found at ${sourceDir}. Run \`bun run desktop:win\` first.`,
