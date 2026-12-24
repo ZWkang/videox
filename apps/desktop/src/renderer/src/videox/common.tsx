@@ -1,3 +1,5 @@
+import { Volume2Icon, VolumeXIcon } from "lucide-react";
+import { type CSSProperties, useEffect, useRef, useState } from "react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue, toast } from "@snap/design";
 import {
   TRANSLATION_LANGUAGES,
@@ -9,6 +11,14 @@ import {
 } from "@snap/core";
 import type { VideoXCommand } from "../../../shared/videox-ipc";
 import { cn } from "../../../../../../packages/design/src/lib/utils";
+import { clampVolume } from "./playback-controls";
+
+export {
+  PLAYBACK_SPEEDS,
+  clampVolume,
+  nextPlaybackSpeed,
+  resolveMuteToggle,
+} from "./playback-controls";
 
 export const inputCls =
   "h-7 min-w-0 rounded-(--r) bg-(--field) px-2.5 text-[12px] text-(--fg) ring-1 ring-(--hair) outline-none placeholder:text-(--fg)/35 focus:ring-(--accent)";
@@ -148,5 +158,149 @@ export function LabeledSelect<T extends string>({
         ))}
       </SelectContent>
     </Select>
+  );
+}
+
+export function PlayerVolumeControl({
+  volume,
+  muted,
+  muteLabel,
+  sliderLabel,
+  size = "md",
+  compactSlider = false,
+  onToggleMute,
+  onVolumeChange,
+}: {
+  volume: number;
+  muted: boolean;
+  muteLabel: string;
+  sliderLabel: string;
+  size?: "sm" | "md";
+  compactSlider?: boolean;
+  onToggleMute: () => void;
+  onVolumeChange: (next: number) => void;
+}) {
+  const [hovered, setHovered] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  const [sliderFocused, setSliderFocused] = useState(false);
+  const [wheelActive, setWheelActive] = useState(false);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const wheelTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!hovered) return;
+    const onMove = (e: PointerEvent) => {
+      const el = containerRef.current;
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      if (
+        e.clientX < rect.left ||
+        e.clientX > rect.right ||
+        e.clientY < rect.top ||
+        e.clientY > rect.bottom
+      ) {
+        setHovered(false);
+      }
+    };
+    window.addEventListener("pointermove", onMove, true);
+    return () => window.removeEventListener("pointermove", onMove, true);
+  }, [hovered]);
+
+  useEffect(() => {
+    if (!dragging) return;
+    const stop = () => setDragging(false);
+    window.addEventListener("pointerup", stop);
+    window.addEventListener("pointercancel", stop);
+    window.addEventListener("blur", stop);
+    return () => {
+      window.removeEventListener("pointerup", stop);
+      window.removeEventListener("pointercancel", stop);
+      window.removeEventListener("blur", stop);
+    };
+  }, [dragging]);
+
+  useEffect(() => {
+    const onBlur = () => setHovered(false);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      window.removeEventListener("blur", onBlur);
+      if (wheelTimerRef.current !== null) window.clearTimeout(wheelTimerRef.current);
+    };
+  }, []);
+
+  const shown = muted ? 0 : clampVolume(volume);
+  const pct = `${shown}%`;
+  const isSm = size === "sm";
+  const expanded = hovered || dragging || sliderFocused || wheelActive;
+
+  return (
+    <div
+      ref={containerRef}
+      onPointerEnter={() => setHovered(true)}
+      onPointerLeave={() => setHovered(false)}
+      onWheel={(e) => {
+        if (e.deltaY === 0) return;
+        e.preventDefault();
+        if (wheelTimerRef.current !== null) window.clearTimeout(wheelTimerRef.current);
+        setWheelActive(true);
+        wheelTimerRef.current = window.setTimeout(() => setWheelActive(false), 1000);
+        onVolumeChange(clampVolume(shown + (e.deltaY < 0 ? 5 : -5)));
+      }}
+      className={cn(
+        "flex items-center transition-colors duration-150",
+        isSm ? "rounded-md" : "rounded-(--r)",
+        expanded && (isSm ? "bg-white/12" : "bg-white/10"),
+      )}
+    >
+      <div
+        className={cn(
+          "flex items-center overflow-hidden transition-[width,opacity,padding] duration-150 ease-out",
+          isSm ? "h-6" : "h-7",
+          expanded
+            ? compactSlider
+              ? "w-14 pl-2 pr-1 opacity-100"
+              : isSm
+                ? "w-16 pl-2 pr-1 opacity-100"
+                : "w-[76px] pl-2.5 pr-1 opacity-100"
+            : "pointer-events-none w-0 pl-0 pr-0 opacity-0",
+        )}
+      >
+        <input
+          type="range"
+          aria-label={sliderLabel}
+          title={`${sliderLabel} ${pct}`}
+          min={0}
+          max={100}
+          value={shown}
+          onPointerDown={() => setDragging(true)}
+          onFocus={(e) => {
+            if (e.currentTarget.matches(":focus-visible")) setSliderFocused(true);
+          }}
+          onBlur={() => setSliderFocused(false)}
+          onChange={(e) => onVolumeChange(Number(e.target.value))}
+          style={{ "--pct": pct } as CSSProperties}
+          className="h-full w-full min-w-0 cursor-pointer appearance-none bg-transparent outline-none [&::-webkit-slider-runnable-track]:h-1 [&::-webkit-slider-runnable-track]:rounded-full [&::-webkit-slider-runnable-track]:bg-[linear-gradient(to_right,var(--accent)_var(--pct),rgba(255,255,255,0.24)_var(--pct))] [&::-webkit-slider-thumb]:-mt-1 [&::-webkit-slider-thumb]:size-3 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-white [&::-webkit-slider-thumb]:shadow-[0_1px_3px_rgba(0,0,0,0.45)] focus-visible:[&::-webkit-slider-thumb]:shadow-[0_0_0_3px_var(--accent-ring)]"
+        />
+      </div>
+
+      <button
+        type="button"
+        title={`${muteLabel} (${pct})`}
+        aria-label={muteLabel}
+        onClick={onToggleMute}
+        className={cn(
+          "flex shrink-0 items-center justify-center transition-colors",
+          isSm
+            ? "size-6 rounded-md text-white/80 hover:bg-white/15 hover:text-white"
+            : "size-7 rounded-(--r) text-white/75 hover:bg-white/12 hover:text-white",
+        )}
+      >
+        {shown === 0 ? (
+          <VolumeXIcon className={isSm ? "size-3" : "size-3.5"} />
+        ) : (
+          <Volume2Icon className={isSm ? "size-3" : "size-3.5"} />
+        )}
+      </button>
+    </div>
   );
 }

@@ -267,6 +267,7 @@ describe("VideoX Player Window E2E", () => {
         presets: [],
         settings: {
           appearance: "dark",
+          locale: "zh-CN",
           downloadDir: mediaDir,
           quality: "1080",
           format: "mp4",
@@ -323,7 +324,7 @@ describe("VideoX Player Window E2E", () => {
     await waitFor(
       () =>
         mainCdp!.evaluate<boolean>(
-          `Boolean(window.videox && document.body.innerText.includes("字幕编辑"))`,
+          `Boolean(window.videox && document.body.innerText.includes("媒体库"))`,
         ),
       15000,
       "VideoX renderer bootstrap",
@@ -342,14 +343,104 @@ describe("VideoX Player Window E2E", () => {
     }
   });
 
-  test("editor theater mode, standalone player window, PiP transition, live style sync, and position handoff", async () => {
+  test("drag overlay safety, theater volume/3x speed, standalone player handoff, and PiP transition", async () => {
     assert.ok(mainCdp);
 
-    // 1. Open the seeded video in 字幕编辑
+    // 1. Open 媒体库 and verify poster images disable native dragging
     await mainCdp.evaluate(`(() => {
       const navButtons = Array.from(document.querySelectorAll("nav button"));
-      const editorBtn = navButtons.find((b) => b.textContent?.includes("字幕编辑"));
-      editorBtn?.click();
+      const libBtn = navButtons.find((b) => b.textContent?.includes("媒体库"));
+      libBtn?.click();
+    })()`);
+
+    await waitFor(
+      () =>
+        mainCdp!.evaluate<boolean>(
+          `document.body.innerText.includes("E2E Sample Video") && document.querySelectorAll("main img").length > 0`,
+        ),
+      10000,
+      "library view with seeded video card",
+    );
+
+    const allPostersNonDraggable = await mainCdp.evaluate<boolean>(
+      `Array.from(document.querySelectorAll("img")).every((img) => img.draggable === false)`,
+    );
+    assert.equal(allPostersNonDraggable, true, "All poster images must have draggable=false");
+
+    // 2. Verify non-file drag never triggers import overlay, while file drag opens and reliably closes
+    const nonFileTriggered = await mainCdp.evaluate<boolean>(`(() => {
+      const main = document.querySelector("main");
+      const dt = new DataTransfer();
+      dt.setData("text/plain", "internal-drag");
+      main?.dispatchEvent(new DragEvent("dragenter", { bubbles: true, cancelable: true, dataTransfer: dt }));
+      main?.dispatchEvent(new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer: dt }));
+      return document.body.innerText.includes("松开鼠标即可导入");
+    })()`);
+    assert.equal(nonFileTriggered, false, "Internal non-file drag must not show import overlay");
+
+    const dispatchFileDragEnter = `(() => {
+      const main = document.querySelector("main");
+      const dt = new DataTransfer();
+      dt.items.add(new File(["x"], "demo.mp4", { type: "video/mp4" }));
+      main?.dispatchEvent(new DragEvent("dragenter", { bubbles: true, cancelable: true, dataTransfer: dt }));
+      main?.dispatchEvent(new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer: dt }));
+    })()`;
+
+    await mainCdp.evaluate(dispatchFileDragEnter);
+    await waitFor(
+      () => mainCdp!.evaluate<boolean>(`document.body.innerText.includes("松开鼠标即可导入")`),
+      4000,
+      "file drag import overlay shown",
+    );
+
+    // Leaving window via child element must clear overlay
+    await mainCdp.evaluate(`(() => {
+      const main = document.querySelector("main");
+      main?.dispatchEvent(new DragEvent("dragleave", { bubbles: true, cancelable: true, relatedTarget: null }));
+    })()`);
+    await waitFor(
+      () => mainCdp!.evaluate<boolean>(`!document.body.innerText.includes("松开鼠标即可导入")`),
+      4000,
+      "file drag overlay cleared on dragleave",
+    );
+
+    // Escape and pointermove safety exits must also clear overlay
+    await mainCdp.evaluate(dispatchFileDragEnter);
+    await waitFor(
+      () => mainCdp!.evaluate<boolean>(`document.body.innerText.includes("松开鼠标即可导入")`),
+      4000,
+      "file drag overlay shown before Escape",
+    );
+    await mainCdp.evaluate(
+      `window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`,
+    );
+    await waitFor(
+      () => mainCdp!.evaluate<boolean>(`!document.body.innerText.includes("松开鼠标即可导入")`),
+      4000,
+      "file drag overlay cleared on Escape",
+    );
+
+    await mainCdp.evaluate(dispatchFileDragEnter);
+    await waitFor(
+      () => mainCdp!.evaluate<boolean>(`document.body.innerText.includes("松开鼠标即可导入")`),
+      4000,
+      "file drag overlay shown before pointermove",
+    );
+    await mainCdp.evaluate(
+      `window.dispatchEvent(new PointerEvent("pointermove", { bubbles: true }))`,
+    );
+    await waitFor(
+      () => mainCdp!.evaluate<boolean>(`!document.body.innerText.includes("松开鼠标即可导入")`),
+      4000,
+      "file drag overlay cleared on pointermove",
+    );
+
+    // 3. Open VideoTheaterView by clicking the seeded card
+    await mainCdp.evaluate(`(() => {
+      const cardBtn = Array.from(document.querySelectorAll("main button")).find((b) =>
+        b.textContent?.includes("E2E Sample Video")
+      );
+      cardBtn?.click();
     })()`);
 
     await waitFor(
@@ -358,10 +449,9 @@ describe("VideoX Player Window E2E", () => {
           `Boolean(document.querySelector("video") && document.body.innerText.includes("你好，独立播放窗口"))`,
         ),
       10000,
-      "editor view with bilingual subtitle",
+      "theater view with bilingual subtitle",
     );
 
-    // Wait for inline video metadata to load and seek to 0.6s
     await waitFor(
       () =>
         mainCdp!.evaluate<boolean>(`(() => {
@@ -369,43 +459,142 @@ describe("VideoX Player Window E2E", () => {
           return Boolean(v && v.readyState >= 1);
         })()`),
       10000,
-      "inline video metadata loaded",
+      "theater video metadata loaded",
     );
 
     await mainCdp.evaluate(`(() => {
       const v = document.querySelector("video");
-      if (v) v.currentTime = 0.6;
+      if (v) {
+        v.pause();
+        v.currentTime = 0.6;
+      }
     })()`);
 
-    // 2. Toggle Theater mode via keyboard 't' and verify subtitle table + inspector collapse
-    await mainCdp.evaluate(
-      `window.dispatchEvent(new KeyboardEvent("keydown", { key: "t", bubbles: true }))`,
+    // 4. Verify on-demand volume slider (hidden by default, expands on hover, adjusts & restores on mute toggle)
+    const initialVolWidth = await mainCdp.evaluate<number>(
+      `document.querySelector('input[aria-label="音量"]')?.parentElement?.getBoundingClientRect().width ?? -1`,
     );
+    assert.equal(initialVolWidth, 0, "Volume slider must be collapsed by default");
+
+    const volBtnPoint = await mainCdp.evaluate<{ x: number; y: number } | null>(`(() => {
+      const btn = document.querySelector('button[aria-label="静音"]');
+      if (!btn) return null;
+      const r = btn.getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    })()`);
+    assert.ok(volBtnPoint, "Volume button rect missing");
+
+    await mainCdp.send("Input.dispatchMouseEvent", {
+      type: "mouseMoved",
+      x: volBtnPoint.x,
+      y: volBtnPoint.y,
+    });
+
     await waitFor(
-      () => mainCdp!.evaluate<boolean>(`document.querySelectorAll('[role="row"]').length === 0`),
-      5000,
-      "theater mode collapsed subtitle table",
+      () =>
+        mainCdp!.evaluate<boolean>(
+          `(document.querySelector('input[aria-label="音量"]')?.parentElement?.getBoundingClientRect().width ?? 0) > 40`,
+        ),
+      4000,
+      "volume slider expanded on hover",
     );
 
-    // Exit theater mode via Escape
-    await mainCdp.evaluate(
-      `window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`,
-    );
-    await waitFor(
-      () => mainCdp!.evaluate<boolean>(`document.querySelectorAll('[role="row"]').length === 2`),
-      5000,
-      "theater mode restored subtitle table",
-    );
-
-    // 3. Open standalone player window from editor IPC / button
-    await mainCdp.evaluate(`(async () => {
+    const volAfterAdjust = await mainCdp.evaluate<{ volume: number; muted: boolean }>(`(() => {
+      const slider = document.querySelector('input[aria-label="音量"]');
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+      if (slider && setter) {
+        setter.call(slider, "40");
+        slider.dispatchEvent(new Event("input", { bubbles: true }));
+      }
       const v = document.querySelector("video");
-      if (v) { v.muted = true; await v.play().catch(() => {}); }
+      return { volume: v?.volume ?? -1, muted: Boolean(v?.muted) };
+    })()`);
+    assert.ok(Math.abs(volAfterAdjust.volume - 0.4) < 0.05);
+    assert.equal(volAfterAdjust.muted, false);
+
+    // Mute and unmute must restore 0.4
+    await mainCdp.evaluate(`document.querySelector('button[aria-label="静音"]')?.click()`);
+    await waitFor(
+      () =>
+        mainCdp!.evaluate<boolean>(`(() => {
+          const v = document.querySelector("video");
+          return Boolean(v && v.muted && v.volume === 0);
+        })()`),
+      4000,
+      "video muted via volume button",
+    );
+    await mainCdp.evaluate(`document.querySelector('button[aria-label="取消静音"]')?.click()`);
+    await waitFor(
+      () =>
+        mainCdp!.evaluate<boolean>(`(() => {
+          const v = document.querySelector("video");
+          return Boolean(v && !v.muted && Math.abs(v.volume - 0.4) < 0.05);
+        })()`),
+      4000,
+      "video unmuted restoring previous volume",
+    );
+
+    await mainCdp.send("Input.dispatchMouseEvent", {
+      type: "mouseMoved",
+      x: 100,
+      y: 120,
+    });
+    await waitFor(
+      () =>
+        mainCdp!.evaluate<boolean>(
+          `(document.querySelector('input[aria-label="音量"]')?.parentElement?.getBoundingClientRect().width ?? 1) === 0`,
+        ),
+      4000,
+      "volume slider collapsed on pointerleave",
+    );
+
+    // 5. Cycle speed to 3x and verify playbackRate
+    for (let i = 0; i < 4; i += 1) {
+      await mainCdp.evaluate(`document.querySelector('button[title="切换倍速"]')?.click()`);
+    }
+    await waitFor(
+      () =>
+        mainCdp!.evaluate<boolean>(`(() => {
+          const btn = document.querySelector('button[title="切换倍速"]');
+          const v = document.querySelector("video");
+          return btn?.textContent?.trim() === "3×" && v?.playbackRate === 3;
+        })()`),
+      4000,
+      "theater playback speed reached 3x",
+    );
+
+    // 6. Verify Cmd+K search modal Escape closes modal without exiting theater view
+    await mainCdp.evaluate(
+      `window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", metaKey: true, bubbles: true }))`,
+    );
+    await waitFor(
+      () =>
+        mainCdp!.evaluate<boolean>(
+          `Boolean(document.querySelector('button[aria-label="关闭搜索"]'))`,
+        ),
+      4000,
+      "search modal opened",
+    );
+    await mainCdp.evaluate(`(() => {
+      const closeBtn = document.querySelector('button[aria-label="关闭搜索"]');
+      if (closeBtn instanceof HTMLElement) closeBtn.focus();
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    })()`);
+    await waitFor(
+      () =>
+        mainCdp!.evaluate<boolean>(
+          `!document.querySelector('button[aria-label="关闭搜索"]') && Boolean(document.querySelector("video"))`,
+        ),
+      4000,
+      "search modal closed while staying in theater view",
+    );
+
+    // 7. Pop out standalone player window and verify 3x speed handoff + PiP transition
+    await mainCdp.evaluate(`(() => {
       const btn = Array.from(document.querySelectorAll("button")).find((b) =>
-        b.getAttribute("aria-label") === "独立窗口播放" || b.title === "独立窗口播放"
+        b.textContent?.includes("弹出窗口")
       );
-      if (btn) btn.click();
-      else await window.videox.player.open({ taskId: ${JSON.stringify(taskId)}, mode: "standard", position: 0.6, playing: false });
+      btn?.click();
     })()`);
 
     const playerTarget = await waitFor(
@@ -421,19 +610,6 @@ describe("VideoX Player Window E2E", () => {
     const playerCdp = await CdpClient.connect(playerTarget.webSocketDebuggerUrl);
 
     try {
-      // Main editor should pause inline playback and show the active player badge
-      const mainPausedAndBadged = await waitFor(
-        () =>
-          mainCdp!.evaluate<boolean>(`(() => {
-            const v = document.querySelector("video");
-            return Boolean(v && v.paused && document.body.innerText.includes("独立窗口播放中"));
-          })()`),
-        8000,
-        "main editor paused and showing player badge",
-      );
-      assert.equal(mainPausedAndBadged, true);
-
-      // Player window loads video and renders bilingual subtitle for cue #1
       await waitFor(
         () =>
           playerCdp.evaluate<boolean>(
@@ -443,17 +619,28 @@ describe("VideoX Player Window E2E", () => {
         "player window video and subtitle",
       );
 
-      // Verify initial state in standard mode
+      // Verify initial state in standard mode inherited 3x speed and collapsed volume slider
       const stdState = await playerCdp.evaluate<{
         open: boolean;
         mode: string;
         alwaysOnTop: boolean;
+        speed: number;
       }>(`window.videox.player.getState()`);
       assert.equal(stdState.open, true);
       assert.equal(stdState.mode, "standard");
       assert.equal(stdState.alwaysOnTop, false);
+      assert.equal(stdState.speed, 3);
 
-      // 4. Switch to PiP mode via 'p' hotkey
+      const playerInitialVolWidth = await playerCdp.evaluate<number>(
+        `document.querySelector('input[aria-label="音量"]')?.parentElement?.getBoundingClientRect().width ?? -1`,
+      );
+      assert.equal(
+        playerInitialVolWidth,
+        0,
+        "Standalone player volume slider must be collapsed by default",
+      );
+
+      // Switch to PiP mode via 'p' hotkey
       await playerCdp.evaluate(
         `window.dispatchEvent(new KeyboardEvent("keydown", { key: "p", bubbles: true }))`,
       );
@@ -473,17 +660,13 @@ describe("VideoX Player Window E2E", () => {
       assert.equal(pipState.mode, "pip");
       assert.equal(pipState.alwaysOnTop, true);
 
-      // Main editor badge updates to 画中画播放中
-      await waitFor(
-        () => mainCdp!.evaluate<boolean>(`document.body.innerText.includes("画中画播放中")`),
-        5000,
-        "main editor PiP badge",
-      );
-
-      // 5. Seek player to cue #2 (2.5s) and verify subtitle updates to cue #2
+      // Seek player to cue #2 (2.5s) and verify subtitle updates
       await playerCdp.evaluate(`(() => {
         const v = document.querySelector("video");
-        if (v) v.currentTime = 2.5;
+        if (v) {
+          v.pause();
+          v.currentTime = 2.5;
+        }
       })()`);
       await waitFor(
         () => playerCdp.evaluate<boolean>(`document.body.innerText.includes("画中画小窗已就绪")`),
@@ -491,16 +674,7 @@ describe("VideoX Player Window E2E", () => {
         "player window cue #2 subtitle",
       );
 
-      // Sync position to main process before closing
-      await playerCdp.evaluate(`window.videox.player.update({ position: 2.5, playing: false })`);
-
-      // 6. Close player window via main editor's 收回 button and verify position handoff
-      await mainCdp.evaluate(`(() => {
-        const btn = Array.from(document.querySelectorAll("button")).find((b) =>
-          b.textContent?.trim() === "收回"
-        );
-        btn?.click();
-      })()`);
+      await playerCdp.evaluate(`window.videox.player.close()`);
 
       await waitFor(
         async () => {
@@ -510,20 +684,8 @@ describe("VideoX Player Window E2E", () => {
         8000,
         "player window closed",
       );
-
-      const syncedPosition = await waitFor(
-        async () => {
-          const pos = await mainCdp!.evaluate<number>(
-            `document.querySelector("video")?.currentTime ?? 0`,
-          );
-          return Math.abs(pos - 2.5) < 0.3 ? pos : null;
-        },
-        8000,
-        "main editor synced playback position",
-      );
-      assert.ok(syncedPosition >= 2.2 && syncedPosition <= 2.8);
     } finally {
       playerCdp.close();
     }
-  }, 30000);
+  }, 45000);
 });

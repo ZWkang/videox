@@ -18,8 +18,6 @@ import {
   SkipBackIcon,
   SkipForwardIcon,
   SubtitlesIcon,
-  Volume2Icon,
-  VolumeXIcon,
   XIcon,
 } from "lucide-react";
 import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -27,10 +25,17 @@ import { cn } from "../../../../../../packages/design/src/lib/utils";
 import { lookVars } from "../../../../../../packages/design/src/pages/videox/app/look";
 import type { PlayerWindowState } from "../../../shared/videox-ipc";
 import { IS_MAC } from "../lib/platform";
-import { durationShort, media, notice } from "./common";
+import {
+  clampVolume,
+  durationShort,
+  media,
+  nextPlaybackSpeed,
+  notice,
+  PlayerVolumeControl,
+  resolveMuteToggle,
+} from "./common";
 import { SubtitleOverlay, useContainerSize } from "./subtitle-overlay";
 
-const SPEEDS = [0.75, 1, 1.25, 1.5, 2] as const;
 const DISPLAY_MODES = ["双语", "仅中文", "仅原文", "隐藏"] as const;
 type LocalDisplay = (typeof DISPLAY_MODES)[number];
 
@@ -47,6 +52,7 @@ export function VideoXPlayerApp() {
   const [speed, setSpeed] = useState<number>(1);
   const [volume, setVolume] = useState(100);
   const [muted, setMuted] = useState(false);
+  const lastVolumeRef = useRef(100);
   const [displayOverride, setDisplayOverride] = useState<LocalDisplay | null>(null);
   const [hudVisible, setHudVisible] = useState(true);
 
@@ -244,9 +250,27 @@ export function VideoXPlayerApp() {
     [cues, duration, position, seek],
   );
 
+  const applyVolume = useCallback((nextVolume: number, nextMuted: boolean) => {
+    const clamped = clampVolume(nextVolume);
+    const effectiveMuted = nextMuted || clamped === 0;
+    if (clamped > 0) lastVolumeRef.current = clamped;
+    setVolume(clamped);
+    setMuted(effectiveMuted);
+    if (videoRef.current) {
+      videoRef.current.volume = effectiveMuted ? 0 : clamped / 100;
+      videoRef.current.muted = effectiveMuted;
+    }
+  }, []);
+
+  const toggleMute = useCallback(() => {
+    const next = resolveMuteToggle(volume, muted, lastVolumeRef.current);
+    lastVolumeRef.current = next.lastVolume;
+    applyVolume(next.volume, next.muted);
+    revealHud();
+  }, [applyVolume, muted, revealHud, volume]);
+
   const cycleSpeed = useCallback(() => {
-    const idx = SPEEDS.indexOf(speed as (typeof SPEEDS)[number]);
-    const next = SPEEDS[(idx + 1) % SPEEDS.length] ?? 1;
+    const next = nextPlaybackSpeed(speed);
     setSpeed(next);
     if (videoRef.current) videoRef.current.playbackRate = next;
     reportPlayback({ speed: next });
@@ -265,6 +289,14 @@ export function VideoXPlayerApp() {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (e.key === "Escape" && isFullscreen) {
+        e.preventDefault();
+        void window.videox.player.update({ fullscreen: false });
+        revealHud();
+        return;
+      }
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
       if (e.code === "Space") {
         e.preventDefault();
         togglePlay();
@@ -280,6 +312,9 @@ export function VideoXPlayerApp() {
       } else if (e.key === "ArrowDown") {
         e.preventDefault();
         stepCue(true);
+      } else if (!e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === "m") {
+        e.preventDefault();
+        toggleMute();
       } else if (e.key.toLowerCase() === "f" && !isPip) {
         e.preventDefault();
         void window.videox.player.update({ fullscreen: !isFullscreen });
@@ -289,15 +324,22 @@ export function VideoXPlayerApp() {
       } else if (e.key.toLowerCase() === "t") {
         e.preventDefault();
         void window.videox.player.update({ alwaysOnTop: !isAlwaysOnTop });
-      } else if (e.key === "Escape" && isFullscreen) {
-        e.preventDefault();
-        void window.videox.player.update({ fullscreen: false });
       }
       revealHud();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [isAlwaysOnTop, isFullscreen, isPip, position, revealHud, seek, stepCue, togglePlay]);
+  }, [
+    isAlwaysOnTop,
+    isFullscreen,
+    isPip,
+    position,
+    revealHud,
+    seek,
+    stepCue,
+    toggleMute,
+    togglePlay,
+  ]);
 
   const totalDuration = duration || task?.meta?.duration || 0;
   const progressPct = totalDuration > 0 ? Math.min(100, (position / totalDuration) * 100) : 0;
@@ -338,6 +380,7 @@ export function VideoXPlayerApp() {
             key={taskId}
             src={media(taskId)}
             playsInline
+            muted={muted || volume === 0}
             onClick={togglePlay}
             onDoubleClick={() => {
               if (isPip) {
@@ -357,8 +400,10 @@ export function VideoXPlayerApp() {
             onTimeUpdate={(e) => setPosition(e.currentTarget.currentTime)}
             onLoadedMetadata={(e) => {
               const el = e.currentTarget;
+              const effectiveMuted = muted || volume === 0;
               setDuration(el.duration || task?.meta?.duration || 0);
-              el.volume = muted ? 0 : volume / 100;
+              el.volume = effectiveMuted ? 0 : volume / 100;
+              el.muted = effectiveMuted;
               const pending = pendingSeekRef.current;
               if (pending && loadedTaskRef.current !== taskId) {
                 loadedTaskRef.current = taskId;
@@ -555,6 +600,29 @@ export function VideoXPlayerApp() {
             <div className="ml-auto flex items-center gap-1.5">
               {!compact ? (
                 <>
+                  <PlayerVolumeControl
+                    size="sm"
+                    compactSlider={isPip}
+                    volume={volume}
+                    muted={muted}
+                    muteLabel={muted || volume === 0 ? t("theater.unmute") : t("theater.mute")}
+                    sliderLabel={t("player.volumeAria")}
+                    onToggleMute={toggleMute}
+                    onVolumeChange={(v) => {
+                      applyVolume(v, v === 0);
+                      revealHud();
+                    }}
+                  />
+
+                  <button
+                    type="button"
+                    title={t("player.cycleSpeedTooltip")}
+                    onClick={cycleSpeed}
+                    className="h-6 rounded-md bg-white/12 px-2 font-mono text-[11px] text-white/85 tabular-nums transition-colors hover:bg-white/22"
+                  >
+                    {speed}×
+                  </button>
+
                   <button
                     type="button"
                     title={t("player.cycleDisplayTooltip")}
@@ -592,51 +660,6 @@ export function VideoXPlayerApp() {
                         A+
                       </button>
                     </div>
-                  ) : null}
-
-                  <button
-                    type="button"
-                    title={t("player.cycleSpeedTooltip")}
-                    onClick={cycleSpeed}
-                    className="h-6 rounded-md bg-white/12 px-2 font-mono text-[11px] text-white/85 tabular-nums transition-colors hover:bg-white/22"
-                  >
-                    {speed}×
-                  </button>
-
-                  <button
-                    type="button"
-                    title={muted ? t("theater.unmute") : t("theater.mute")}
-                    onClick={() => {
-                      const nextMuted = !muted;
-                      setMuted(nextMuted);
-                      if (videoRef.current) {
-                        videoRef.current.volume = nextMuted ? 0 : volume / 100;
-                      }
-                    }}
-                    className="flex size-6 items-center justify-center rounded-md text-white/80 transition-colors hover:bg-white/15 hover:text-white"
-                  >
-                    {muted || volume === 0 ? (
-                      <VolumeXIcon className="size-3" />
-                    ) : (
-                      <Volume2Icon className="size-3" />
-                    )}
-                  </button>
-
-                  {!isPip ? (
-                    <input
-                      type="range"
-                      aria-label={t("player.volumeAria")}
-                      min={0}
-                      max={100}
-                      value={muted ? 0 : volume}
-                      onChange={(e) => {
-                        const v = Number(e.target.value);
-                        setVolume(v);
-                        setMuted(v === 0);
-                        if (videoRef.current) videoRef.current.volume = v / 100;
-                      }}
-                      className="h-1 w-16 cursor-pointer accent-(--accent)"
-                    />
                   ) : null}
                 </>
               ) : (

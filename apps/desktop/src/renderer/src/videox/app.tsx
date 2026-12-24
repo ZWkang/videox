@@ -11,7 +11,7 @@ import {
   SunIcon,
   XIcon,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { UpdateCheckResult } from "../../../shared/videox-ipc";
 import {
   getUiLocaleOptions,
@@ -55,9 +55,15 @@ function Logo() {
   );
 }
 
-function playVideo(id: string, position?: number, style?: SubtitleStyle) {
+function isFileDrag(dataTransfer: DataTransfer | null): boolean {
+  return Boolean(dataTransfer && Array.from(dataTransfer.types).includes("Files"));
+}
+
+function playVideo(id: string, position?: number, style?: SubtitleStyle, speed?: number) {
   void send({ type: "open", id });
-  void window.videox.player.open({ taskId: id, position, playing: true, style }).catch(notice);
+  void window.videox.player
+    .open({ taskId: id, position, playing: true, style, speed })
+    .catch(notice);
 }
 
 export function VideoXDesktopApp() {
@@ -105,7 +111,10 @@ function VideoXDesktopShell({
   const [module, setModule] = useState<Module>("downloads");
   const [theaterId, setTheaterId] = useState<string | null>(null);
   const [search, setSearch] = useState<string | null>(null);
+  const searchOpenRef = useRef(false);
+  searchOpenRef.current = search !== null;
   const [dragging, setDragging] = useState(false);
+  const dragDepthRef = useRef(0);
   const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
 
   useEffect(() => {
@@ -126,12 +135,39 @@ function VideoXDesktopShell({
         e.preventDefault();
         setSearch((cur) => (cur === null ? "" : null));
       } else if (e.key === "Escape") {
-        setSearch(null);
+        if (searchOpenRef.current) {
+          e.preventDefault();
+          e.stopPropagation();
+          e.stopImmediatePropagation();
+          setSearch(null);
+        }
+        dragDepthRef.current = 0;
+        setDragging(false);
       }
     };
-    window.addEventListener("keydown", key);
-    return () => window.removeEventListener("keydown", key);
+    window.addEventListener("keydown", key, true);
+    return () => window.removeEventListener("keydown", key, true);
   }, []);
+
+  useEffect(() => {
+    if (!dragging) return;
+    const clearDrag = () => {
+      dragDepthRef.current = 0;
+      setDragging(false);
+    };
+    window.addEventListener("dragend", clearDrag);
+    window.addEventListener("drop", clearDrag);
+    window.addEventListener("blur", clearDrag);
+    window.addEventListener("pointerdown", clearDrag);
+    window.addEventListener("pointermove", clearDrag);
+    return () => {
+      window.removeEventListener("dragend", clearDrag);
+      window.removeEventListener("drop", clearDrag);
+      window.removeEventListener("blur", clearDrag);
+      window.removeEventListener("pointerdown", clearDrag);
+      window.removeEventListener("pointermove", clearDrag);
+    };
+  }, [dragging]);
 
   if (!data) {
     return (
@@ -203,16 +239,30 @@ function VideoXDesktopShell({
     <TooltipProvider>
       <div
         style={lookVars(mode)}
+        onDragEnter={(e) => {
+          if (!isFileDrag(e.dataTransfer)) return;
+          e.preventDefault();
+          dragDepthRef.current += 1;
+          setDragging(true);
+        }}
         onDragOver={(e) => {
+          if (!isFileDrag(e.dataTransfer)) return;
           e.preventDefault();
           if (!dragging) setDragging(true);
         }}
         onDragLeave={(e) => {
-          if (e.currentTarget === e.target) setDragging(false);
+          if (!dragging) return;
+          dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+          if (dragDepthRef.current === 0 || !e.relatedTarget) {
+            dragDepthRef.current = 0;
+            setDragging(false);
+          }
         }}
         onDrop={(e) => {
-          e.preventDefault();
+          dragDepthRef.current = 0;
           setDragging(false);
+          if (!isFileDrag(e.dataTransfer)) return;
+          e.preventDefault();
           const files = Array.from(e.dataTransfer.files);
           const paths = files.map((f) => window.videox.getPathForFile(f)).filter(Boolean);
           if (paths.length) {
@@ -360,6 +410,7 @@ function VideoXDesktopShell({
                           src={poster(p.id)}
                           alt=""
                           loading="lazy"
+                          draggable={false}
                           className="aspect-video w-9 shrink-0 rounded-[4px] bg-black object-cover"
                         />
                         <span className="truncate">{p.title}</span>

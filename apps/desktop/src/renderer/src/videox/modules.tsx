@@ -151,6 +151,7 @@ export function LibraryView({
                       src={poster(item.id)}
                       alt=""
                       loading="lazy"
+                      draggable={false}
                       className="size-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
                     />
                     <span className="absolute inset-0 flex items-center justify-center bg-black/0 opacity-0 transition-all group-hover:bg-black/30 group-hover:opacity-100">
@@ -270,6 +271,7 @@ export function LibraryView({
                   src={poster(item.id)}
                   alt=""
                   loading="lazy"
+                  draggable={false}
                   className="aspect-video w-20 shrink-0 rounded-(--r-sm) bg-black object-cover"
                 />
                 <button

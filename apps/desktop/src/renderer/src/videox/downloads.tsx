@@ -512,6 +512,7 @@ export function DownloadsView({
                   <img
                     src={probed.thumbnail}
                     alt=""
+                    draggable={false}
                     onError={() => setProbedThumbFailed(true)}
                     className="aspect-video w-24 shrink-0 rounded-lg bg-black object-cover"
                   />
@@ -604,6 +605,7 @@ export function DownloadsView({
                             src={poster(task.id)}
                             alt=""
                             loading="lazy"
+                            draggable={false}
                             className="size-full object-cover"
                           />
                           <span className="absolute inset-0 flex items-center justify-center bg-black/0 opacity-0 transition-all group-hover:bg-black/35 group-hover:opacity-100">

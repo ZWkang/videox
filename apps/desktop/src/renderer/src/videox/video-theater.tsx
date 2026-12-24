@@ -20,8 +20,6 @@ import {
   SparklesIcon,
   SubtitlesIcon,
   Trash2Icon,
-  Volume2Icon,
-  VolumeXIcon,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -48,12 +46,16 @@ import {
 import { cn } from "../../../../../../packages/design/src/lib/utils";
 import {
   active,
+  clampVolume,
   durationShort,
   getExportMeta,
   inputCls,
   LabeledSelect,
   media,
+  nextPlaybackSpeed,
   notice,
+  PlayerVolumeControl,
+  resolveMuteToggle,
   send,
 } from "./common";
 import { useI18n } from "./i18n";
@@ -71,7 +73,6 @@ function formatBytes(bytes: number): string {
 }
 
 const COLORS = ["#FFFFFF", "#FFE89A", "#BDE3FF"] as const;
-const SPEEDS = [0.75, 1, 1.25, 1.5, 2] as const;
 const DISPLAY_CYCLE: readonly (Display | "隐藏")[] = ["双语", "仅中文", "仅原文", "隐藏"];
 
 export function VideoTheaterView({
@@ -87,7 +88,7 @@ export function VideoTheaterView({
   presets: readonly StylePreset[];
   capabilities: BinaryCapabilities;
   onBack: () => void;
-  onPopOut: (id: string, position?: number, style?: SubtitleStyle) => void;
+  onPopOut: (id: string, position?: number, style?: SubtitleStyle, speed?: number) => void;
 }) {
   const { t } = useI18n();
   const [panelOpen, setPanelOpen] = useState(true);
@@ -115,7 +116,9 @@ export function VideoTheaterView({
   const [duration, setDuration] = useState(task.meta?.duration ?? 0);
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState<number>(1);
+  const [volume, setVolume] = useState(100);
   const [muted, setMuted] = useState(false);
+  const lastVolumeRef = useRef(100);
   const [autoFollow, setAutoFollow] = useState(true);
   const [hudVisible, setHudVisible] = useState(true);
   const hideTimer = useRef<number | null>(null);
@@ -148,11 +151,17 @@ export function VideoTheaterView({
     };
   }, [task.id, task.revision]);
 
-  // Keep subtitle list synced even when popped out to standalone player window
+  // Keep subtitle list and playback speed synced even when popped out to standalone player window
   useEffect(() => {
     const off = window.videox.player.onChange((state) => {
-      if (state.open && state.taskId === task.id && Number.isFinite(state.position)) {
-        setPosition(state.position);
+      if (state.open && state.taskId === task.id) {
+        if (Number.isFinite(state.position)) {
+          setPosition(state.position);
+        }
+        if (Number.isFinite(state.speed) && state.speed > 0) {
+          setSpeed(state.speed);
+          if (videoRef.current) videoRef.current.playbackRate = state.speed;
+        }
       }
     });
     return off;
@@ -224,9 +233,27 @@ export function VideoTheaterView({
     [totalDuration, wakeHud],
   );
 
+  const applyVolume = useCallback((nextVolume: number, nextMuted: boolean) => {
+    const clamped = clampVolume(nextVolume);
+    const effectiveMuted = nextMuted || clamped === 0;
+    if (clamped > 0) lastVolumeRef.current = clamped;
+    setVolume(clamped);
+    setMuted(effectiveMuted);
+    if (videoRef.current) {
+      videoRef.current.volume = effectiveMuted ? 0 : clamped / 100;
+      videoRef.current.muted = effectiveMuted;
+    }
+  }, []);
+
+  const toggleMute = useCallback(() => {
+    const next = resolveMuteToggle(volume, muted, lastVolumeRef.current);
+    lastVolumeRef.current = next.lastVolume;
+    applyVolume(next.volume, next.muted);
+    wakeHud();
+  }, [applyVolume, muted, volume, wakeHud]);
+
   const cycleSpeed = useCallback(() => {
-    const idx = SPEEDS.indexOf(speed as (typeof SPEEDS)[number]);
-    const next = SPEEDS[(idx + 1) % SPEEDS.length]!;
+    const next = nextPlaybackSpeed(speed);
     setSpeed(next);
     if (videoRef.current) videoRef.current.playbackRate = next;
     wakeHud();
@@ -234,6 +261,7 @@ export function VideoTheaterView({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return;
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
       if (e.code === "Space") {
@@ -245,13 +273,16 @@ export function VideoTheaterView({
       } else if (e.key === "ArrowRight") {
         e.preventDefault();
         seek(position + 5);
+      } else if (!e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === "m") {
+        e.preventDefault();
+        toggleMute();
       } else if (e.key === "Escape" && editingId === null) {
         onBack();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [editingId, onBack, position, seek, togglePlay]);
+  }, [editingId, onBack, position, seek, toggleMute, togglePlay]);
 
   const shownCues = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -280,7 +311,7 @@ export function VideoTheaterView({
     const el = videoRef.current;
     const cur = el ? el.currentTime : position;
     if (el && !el.paused) el.pause();
-    onPopOut(task.id, cur, style);
+    onPopOut(task.id, cur, style, speed);
   }
 
   async function saveEdit(cueId: number) {
@@ -434,7 +465,7 @@ export function VideoTheaterView({
               src={media(task.id)}
               autoPlay
               playsInline
-              muted={muted}
+              muted={muted || volume === 0}
               onClick={togglePlay}
               onDoubleClick={popOut}
               onPlay={() => {
@@ -447,8 +478,12 @@ export function VideoTheaterView({
               }}
               onTimeUpdate={(e) => setPosition(e.currentTarget.currentTime)}
               onLoadedMetadata={(e) => {
-                e.currentTarget.playbackRate = speed;
-                setDuration(e.currentTarget.duration || task.meta?.duration || 0);
+                const el = e.currentTarget;
+                const effectiveMuted = muted || volume === 0;
+                el.playbackRate = speed;
+                el.volume = effectiveMuted ? 0 : volume / 100;
+                el.muted = effectiveMuted;
+                setDuration(el.duration || task.meta?.duration || 0);
               }}
               className="size-full cursor-pointer object-contain"
             />
@@ -546,6 +581,18 @@ export function VideoTheaterView({
                 </span>
 
                 <div className="ml-auto flex items-center gap-1.5">
+                  <PlayerVolumeControl
+                    volume={volume}
+                    muted={muted}
+                    muteLabel={muted || volume === 0 ? t("theater.unmute") : t("theater.mute")}
+                    sliderLabel={t("player.volumeAria")}
+                    onToggleMute={toggleMute}
+                    onVolumeChange={(v) => {
+                      applyVolume(v, v === 0);
+                      wakeHud();
+                    }}
+                  />
+
                   <button
                     type="button"
                     title={t("theater.cycleSpeed")}
@@ -593,19 +640,6 @@ export function VideoTheaterView({
                       </button>
                     </div>
                   ) : null}
-
-                  <button
-                    type="button"
-                    title={muted ? t("theater.unmute") : t("theater.mute")}
-                    onClick={() => setMuted((m) => !m)}
-                    className="flex size-7 items-center justify-center rounded-(--r) text-white/75 transition-colors hover:bg-white/12 hover:text-white"
-                  >
-                    {muted ? (
-                      <VolumeXIcon className="size-3.5" />
-                    ) : (
-                      <Volume2Icon className="size-3.5" />
-                    )}
-                  </button>
                 </div>
               </div>
             </div>
