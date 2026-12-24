@@ -87,8 +87,8 @@ export function WorkbenchApp() {
                 <LayersIcon className="size-4" />
               </div>
               <div className="flex flex-col">
-                <span className="text-sm font-medium leading-tight">@snap/design</span>
-                <span className="text-xs text-muted-foreground">v1 · 31 UI + 7 motion</span>
+                <span className="text-sm font-medium leading-tight">VideoX Design</span>
+                <span className="text-xs text-muted-foreground">v1 · UI + Motion</span>
               </div>
             </div>
 

@@ -128,6 +128,7 @@ export type VideoXCommand =
     }
   | { type: "export"; id: string; options: ExportOptions };
 export interface VideoXApi {
+  readonly platform: string;
   snapshot(): Promise<VideoXSnapshot>;
   command(command: VideoXCommand): Promise<string | undefined>;
   cues(id: string): Promise<SubtitleCue[]>;

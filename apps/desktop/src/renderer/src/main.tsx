@@ -14,7 +14,7 @@ const isPlayerWindow = new URLSearchParams(window.location.search).get("window")
 
 createRoot(rootElement).render(
   <StrictMode>
-    <RendererErrorBoundary windowKind="studio">
+    <RendererErrorBoundary windowKind={isPlayerWindow ? "player" : "main"}>
       {isPlayerWindow ? <VideoXPlayerApp /> : <VideoXDesktopApp />}
     </RendererErrorBoundary>
   </StrictMode>,

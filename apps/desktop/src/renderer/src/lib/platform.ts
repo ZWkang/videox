@@ -6,7 +6,7 @@ import {
 } from "../../../shared/platform";
 
 export function detectRendererPlatform(): string {
-  const fromPreload = window.desktop?.platform;
+  const fromPreload = window.videox?.platform;
   if (typeof fromPreload === "string" && fromPreload.length > 0) {
     return fromPreload;
   }

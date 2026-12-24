@@ -4,7 +4,6 @@ import { FormsAndFeedbackPage } from "./FormsAndFeedbackPage";
 import { FoundationsPage } from "./FoundationsPage";
 import { MotionPage } from "./MotionPage";
 import { OverlaysAndRecipesPage } from "./OverlaysAndRecipesPage";
-import { SnapStudioPreviewPage } from "./SnapStudioPreviewPage";
 import { VideoXExamplePage } from "./VideoXExamplePage";
 import { VideoXGraphitePage } from "./VideoXGraphitePage";
 import { VideoXRedesignPage } from "./VideoXRedesignPage";
@@ -84,12 +83,6 @@ export const DESIGN_PAGES: readonly DesignPageEntry[] = [
     category: "Components",
     component: OverlaysAndRecipesPage,
   },
-  {
-    id: "snap-studio",
-    title: "Snap Studio · Vercel v1",
-    category: "Pages",
-    component: SnapStudioPreviewPage,
-  },
 ];
 
 export {
@@ -98,7 +91,6 @@ export {
   FoundationsPage,
   MotionPage,
   OverlaysAndRecipesPage,
-  SnapStudioPreviewPage,
   VideoXExamplePage,
   VideoXGraphitePage,
   VideoXRedesignPage,

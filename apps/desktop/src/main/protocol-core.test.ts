@@ -12,7 +12,7 @@ import {
   SessionFrameStore,
   type MediaFileResolver,
   type MediaVariant,
-} from "../protocol-core";
+} from "./protocol-core";
 
 describe("snap-media:// streaming protocol and Range 206", () => {
   it("parses standard, open-ended, suffix, clamped, and unsatisfiable byte ranges", () => {

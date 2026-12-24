@@ -7,7 +7,7 @@ export default defineConfig({
   main: {
     build: {
       externalizeDeps: {
-        exclude: ["@snap/core", "jsqr"],
+        exclude: ["@snap/core"],
       },
     },
   },
