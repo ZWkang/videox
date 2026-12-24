@@ -34,10 +34,22 @@ describe("web download release helpers", () => {
         size: 90_000_000,
         ...classifyAsset("VideoX-0.1.0-windows-x64.zip"),
       },
+      {
+        name: "VideoX-0.1.0-windows-x64-setup.exe",
+        url: "https://example.com/win-setup.exe",
+        size: 75_000_000,
+        ...classifyAsset("VideoX-0.1.0-windows-x64-setup.exe"),
+      },
     ];
 
     expect(pickPrimaryAsset(assets, "macos")?.name).toBe("VideoX-0.1.0-macos-arm64.dmg");
-    expect(pickPrimaryAsset(assets, "windows")?.name).toBe("VideoX-0.1.0-windows-x64.zip");
+    expect(pickPrimaryAsset(assets, "windows")?.name).toBe("VideoX-0.1.0-windows-x64-setup.exe");
+    expect(
+      pickPrimaryAsset(
+        assets.filter((a) => a.format !== "exe"),
+        "windows",
+      )?.name,
+    ).toBe("VideoX-0.1.0-windows-x64.zip");
     expect(formatBytes(85_983_232)).toBe("82.0 MB");
   });
 });

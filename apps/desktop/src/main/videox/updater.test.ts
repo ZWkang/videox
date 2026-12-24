@@ -56,10 +56,26 @@ describe("videox remote updater", () => {
         browser_download_url: "https://example.com/win-x64.zip",
         size: 120,
       },
+      {
+        name: "VideoX-0.2.0-windows-x64-setup.exe",
+        browser_download_url: "https://example.com/win-x64-setup.exe",
+        size: 95,
+      },
     ];
 
     assert.equal(pickReleaseAsset(assets, "darwin", "arm64")?.name, "VideoX-0.2.0-macos-arm64.dmg");
-    assert.equal(pickReleaseAsset(assets, "win32", "x64")?.name, "VideoX-0.2.0-windows-x64.zip");
+    assert.equal(
+      pickReleaseAsset(assets, "win32", "x64")?.name,
+      "VideoX-0.2.0-windows-x64-setup.exe",
+    );
+    assert.equal(
+      pickReleaseAsset(
+        assets.filter((a) => !a.name.endsWith(".exe")),
+        "win32",
+        "x64",
+      )?.name,
+      "VideoX-0.2.0-windows-x64.zip",
+    );
   });
 
   it("detects newer GitHub release and handles 404 gracefully", async () => {

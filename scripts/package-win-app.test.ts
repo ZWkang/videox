@@ -39,6 +39,7 @@ describe("package-win-app portable bundler", () => {
       assert.equal(basename(result.outputDir), "VideoX-win32-x64");
       assert.equal(basename(result.executablePath), "VideoX.exe");
       assert.equal(existsSync(result.executablePath), true);
+      assert.equal(existsSync(join(result.outputDir, "VideoX.ico")), true);
       assert.equal(existsSync(join(result.outputDir, "electron.exe")), false);
       assert.equal(existsSync(join(result.outputDir, "snap.exe")), false);
       assert.equal(existsSync(join(result.outputDir, "resources", "default_app.asar")), false);

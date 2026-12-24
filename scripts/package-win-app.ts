@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { copyFile, cp, mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
+import { renderVideoXIco } from "./videox-icon";
 
 const execFileAsync = promisify(execFile);
 
@@ -132,6 +133,7 @@ export async function packageWindowsApp(
   try {
     await cp(electronDistDir, stagedDir, { recursive: true });
     await rename(join(stagedDir, "electron.exe"), join(stagedDir, `${APP_NAME}.exe`));
+    await writeFile(join(stagedDir, `${APP_NAME}.ico`), renderVideoXIco());
 
     const resourcesDir = join(stagedDir, "resources");
     const appResourcesDir = join(resourcesDir, "app");

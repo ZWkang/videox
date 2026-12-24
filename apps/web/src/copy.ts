@@ -109,7 +109,7 @@ export const SPOTTING_CUES: readonly SpottingCue[] = [
 export const WEB_COPY = {
   zh: {
     downloadMac: "下载 macOS 版 (Apple Silicon)",
-    downloadWin: "下载 Windows 便携版 (x64)",
+    downloadWin: "下载 Windows 版 (x64 安装包)",
     downloadFallback: "前往 GitHub Releases 下载",
     allReleases: "全部版本与源码",
     latestVersion: "最新版本",
@@ -167,7 +167,7 @@ export const WEB_COPY = {
   },
   en: {
     downloadMac: "Download for macOS (Apple Silicon)",
-    downloadWin: "Download for Windows (x64 Portable)",
+    downloadWin: "Download for Windows (x64 Installer)",
     downloadFallback: "Download from GitHub Releases",
     allReleases: "All Releases & Source",
     latestVersion: "Latest release",
