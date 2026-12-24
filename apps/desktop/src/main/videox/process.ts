@@ -1,5 +1,4 @@
 import { spawn } from "node:child_process";
-import { createInterface } from "node:readline";
 
 interface RunOptions {
   signal?: AbortSignal;
@@ -96,12 +95,29 @@ export function run(
       timer = setTimeout(() => kill("SIGKILL"), 2000);
     }
     signal?.addEventListener("abort", abort, { once: true });
-    if (line) createInterface({ input: child.stdout }).on("line", line);
-    else if (chunk) child.stdout.on("data", chunk);
-    else
+    let lineBuf = "";
+    const flushLineBuf = () => {
+      if (line && lineBuf.length > 0) {
+        const remaining = lineBuf.endsWith("\r") ? lineBuf.slice(0, -1) : lineBuf;
+        lineBuf = "";
+        if (remaining.length > 0) line(remaining);
+      }
+    };
+    if (line) {
+      child.stdout.setEncoding("utf8").on("data", (s: string) => {
+        lineBuf += s;
+        const parts = lineBuf.split(/\r?\n/);
+        lineBuf = parts.pop() ?? "";
+        for (const entry of parts) line(entry);
+      });
+      child.stdout.on("end", flushLineBuf);
+    } else if (chunk) {
+      child.stdout.on("data", chunk);
+    } else {
       child.stdout.setEncoding("utf8").on("data", (s: string) => {
         stdout += s;
       });
+    }
     child.stderr.setEncoding("utf8").on("data", (s: string) => {
       stderr = (stderr + s).slice(-8192);
     });
@@ -109,6 +125,7 @@ export function run(
       failure = e;
     });
     child.on("close", (code, sig) => {
+      flushLineBuf();
       clearTimeout(timer);
       signal?.removeEventListener("abort", abort);
       if (failure) reject(failure);

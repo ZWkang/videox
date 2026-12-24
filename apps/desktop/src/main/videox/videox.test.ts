@@ -107,7 +107,7 @@ test("progress only accepts the yt-dlp template", () => {
   });
   assert.equal(parseProgress("[download] 12%"), undefined);
 });
-test("runner reports nonzero exits, launch failures and pre-abort", async () => {
+test("runner reports nonzero exits, launch failures, pre-abort, and flushes all lines", async () => {
   await assert.rejects(
     run(process.execPath, ["-e", "console.error('child failure');process.exit(3)"]),
     /child failure/,
@@ -117,6 +117,13 @@ test("runner reports nonzero exits, launch failures and pre-abort", async () => 
     async () => run(process.execPath, [], { signal: AbortSignal.abort() }),
     /abort/i,
   );
+  const lines: string[] = [];
+  await run(
+    process.execPath,
+    ["-e", "process.stdout.write('first\\r\\nsecond\\nfinal-without-newline')"],
+    { line: (entry) => lines.push(entry) },
+  );
+  assert.deepEqual(lines, ["first", "second", "final-without-newline"]);
 });
 
 test("pickThumbnail falls back to thumbnails list and rejects non-http URLs", () => {

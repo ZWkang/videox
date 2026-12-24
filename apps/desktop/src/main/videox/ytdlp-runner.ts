@@ -487,6 +487,8 @@ export async function download(
   const filter = quality === "best" ? "" : "[height<=?" + quality + "]";
   let output = "",
     last = 0;
+  const pathLib = process.platform === "win32" ? win32 : posix;
+  const candidateLines: string[] = [];
   await run(
     yt,
     [
@@ -523,18 +525,39 @@ export async function download(
             last = Date.now();
             update(p);
           }
-        } else if (isOutputInTaskDir(line, task.dir) || isOutputInTaskDir(line, realTaskDir)) {
-          output = line.trim();
+        } else {
+          const trimmed = line.trim();
+          if (!trimmed) return;
+          if (isOutputInTaskDir(trimmed, task.dir) || isOutputInTaskDir(trimmed, realTaskDir)) {
+            output = trimmed;
+          } else {
+            const clean = stripWinExtendedPrefix(trimmed, process.platform);
+            if (pathLib.isAbsolute(clean)) {
+              candidateLines.push(clean);
+              if (candidateLines.length > 32) candidateLines.shift();
+            }
+          }
         }
       },
     },
   );
-  if (!output) throw new Error("yt-dlp 未返回任务目录中的视频");
-  try {
-    return await resolveSafeFileInDir(output, realTaskDir);
-  } catch {
-    throw new Error("yt-dlp 未返回任务目录中的视频");
+  if (output) {
+    try {
+      return await resolveSafeFileInDir(output, realTaskDir);
+    } catch {
+      throw new Error("yt-dlp 未返回任务目录中的视频");
+    }
   }
+  for (let i = candidateLines.length - 1; i >= 0; i--) {
+    const clean = candidateLines[i]!;
+    if (/\.(?:vtt|srt|part|ytdl|json)$/i.test(clean)) continue;
+    try {
+      return await resolveSafeFileInDir(clean, realTaskDir);
+    } catch {
+      // try previous candidate
+    }
+  }
+  throw new Error("yt-dlp 未返回任务目录中的视频");
 }
 export async function readSubs(file: string) {
   const cues = parseSubtitles(await readFile(file, "utf8"));

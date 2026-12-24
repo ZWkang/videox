@@ -283,11 +283,15 @@ if (process.platform === "win32") {
       `console.log(JSON.stringify(process.argv.slice(2)));`,
     );
     const expected = [
-      "--",
-      "https://example.com/watch?v=abc&t=42",
+      "--print",
+      "after_move:filepath",
+      "-f",
+      "bv*[height<=?1080]+ba/b[height<=?1080]",
       "download:vx|%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s|%(progress._total_bytes_str)s",
       "source.%(ext)s",
       "C:\\Users\\alice\\My Videos\\",
+      "--",
+      "https://example.com/watch?v=abc&t=42",
     ];
     const out = await run(cmdPath, expected);
     assert.deepEqual(JSON.parse(out.trim()), expected);

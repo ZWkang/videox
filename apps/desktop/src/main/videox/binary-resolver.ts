@@ -1,6 +1,6 @@
 import { access, constants, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
-import { delimiter, dirname, join, posix, resolve, win32 } from "node:path";
+import { dirname, join, posix, resolve, win32 } from "node:path";
 import type { BinaryCapabilities, BinaryName } from "@snap/core";
 import { run } from "./process";
 
@@ -62,7 +62,7 @@ export function buildSearchDirs(options: {
   const env = options.env ?? process.env;
   const home = options.homeDir ?? homedir();
   const pathLib = platform === "win32" ? win32 : posix;
-  const pathSep = platform === "win32" ? ";" : delimiter;
+  const pathSep = pathLib.delimiter;
   const rawPath = getEnvValue(env, "PATH", platform) ?? "";
   const envPathEntries = rawPath
     .split(pathSep)
