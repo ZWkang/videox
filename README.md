@@ -1,8 +1,24 @@
 # VideoX
 
-A local-first desktop video downloader and on-demand bilingual subtitle player for **macOS**, built with Electron, React, Bun, `yt-dlp`, `ffmpeg`, and optional local Whisper (`mlx-whisper` / `whisper`).
+A local-first desktop video downloader and on-demand bilingual subtitle player for **macOS & Windows**, built with Electron, React, Bun, `yt-dlp`, `ffmpeg`, and optional local Whisper (`mlx-whisper` / `whisper`).
+
+**[Download Page (zwkang.github.io/videox)](https://zwkang.github.io/videox/)** · **[GitHub Releases](https://github.com/ZWkang/videox/releases)**
 
 Paste a link to download cleanly, generate or translate subtitles only when you need them, watch inline or in a floating picture-in-picture window, and export with embedded or burned-in subtitles.
+
+---
+
+## Download & Install
+
+Get the latest prebuilt installers from the **[Official Download Page](https://zwkang.github.io/videox/)** or **[GitHub Releases](https://github.com/ZWkang/videox/releases/latest)**:
+
+- **macOS (Apple Silicon, macOS 13+)**: `VideoX-<version>-macos-arm64.dmg` (or `.zip`)
+  - _First launch note (unsigned build)_: After dragging `VideoX.app` into `/Applications`, run once in Terminal if macOS Gatekeeper prompts:
+    ```bash
+    xattr -cr /Applications/VideoX.app
+    ```
+- **Windows (x64)**: `VideoX-<version>-windows-x64-setup.exe` (installer) or `VideoX-<version>-windows-x64.zip` (portable)
+- **Runtime CLI tools**: Ensure [`yt-dlp`](https://github.com/yt-dlp/yt-dlp) and [`ffmpeg`](https://ffmpeg.org/) are installed in your `PATH` (on macOS: `brew install yt-dlp ffmpeg`).
 
 ---
 
@@ -63,17 +79,20 @@ bun install
 bun run desktop:dev
 ```
 
-### Build & Package (macOS)
+### Build & Package
 
 ```bash
 bun run desktop:build   # Build Electron main, preload, and renderer bundles
-bun run desktop:app     # Package standalone macOS .app bundle
+bun run desktop:app     # Package standalone macOS VideoX.app bundle
+bun run desktop:win     # Package Windows VideoX-win32-x64 portable directory
+bun run desktop:release # Build release artifacts (.dmg/.zip on macOS, setup.exe/.zip on Windows)
 ```
 
-### Design Workbench
+### Download Page & Design Workbench
 
 ```bash
-bun run design:dev
+bun run web:dev         # Start landing/download page (apps/web)
+bun run design:dev      # Start UI design workbench (packages/design)
 ```
 
 ---
