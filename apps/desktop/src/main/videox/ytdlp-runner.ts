@@ -1,6 +1,6 @@
-import { mkdir, mkdtemp, readFile, readdir, realpath, rm } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readFile, readdir, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join, posix, win32 } from "node:path";
+import { dirname, join, posix, resolve, win32 } from "node:path";
 import {
   DEFAULT_TARGET_LANG,
   isTranslationSourceLang,
@@ -372,14 +372,18 @@ export async function probeUrl(
   };
 }
 
+function stripWinExtendedPrefix(filePath: string, platform: NodeJS.Platform): string {
+  return platform === "win32" ? filePath.replace(/^\\\\\?\\(?=[a-zA-Z]:[\\/])/, "") : filePath;
+}
+
 export function isSamePath(
   a: string,
   b: string,
   platform: NodeJS.Platform = process.platform,
 ): boolean {
   const pathLib = platform === "win32" ? win32 : posix;
-  const na = pathLib.resolve(a);
-  const nb = pathLib.resolve(b);
+  const na = pathLib.resolve(stripWinExtendedPrefix(a, platform));
+  const nb = pathLib.resolve(stripWinExtendedPrefix(b, platform));
   return platform === "win32" ? na.toLowerCase() === nb.toLowerCase() : na === nb;
 }
 
@@ -391,13 +395,51 @@ export function isOutputInTaskDir(
   const trimmed = line.trim();
   if (!trimmed || !taskDir) return false;
   const pathLib = platform === "win32" ? win32 : posix;
-  const normDir = pathLib.normalize(taskDir);
-  const normLine = pathLib.normalize(trimmed);
+  const cleanDir = stripWinExtendedPrefix(taskDir, platform);
+  const cleanLine = stripWinExtendedPrefix(trimmed, platform);
+  if (!pathLib.isAbsolute(cleanDir) || !pathLib.isAbsolute(cleanLine)) {
+    return false;
+  }
+  const normDir = pathLib.normalize(cleanDir);
+  const normLine = pathLib.normalize(cleanLine);
   const rel = pathLib.relative(normDir, normLine);
-  if (!rel || rel === "." || rel.startsWith("..") || pathLib.isAbsolute(rel)) {
+  if (!rel || rel === "." || rel === ".." || pathLib.isAbsolute(rel)) {
     return false;
   }
   return !rel.includes(pathLib.sep) && !rel.includes("/") && !rel.includes("\\");
+}
+
+export async function resolveSafeTaskDir(taskDir: string): Promise<string> {
+  const normalized = resolve(taskDir);
+  const info = await lstat(normalized);
+  if (info.isSymbolicLink() || !info.isDirectory()) {
+    throw new Error("下载目录已被重定向");
+  }
+  const [realTaskDir, realParentDir] = await Promise.all([
+    realpath(normalized),
+    realpath(dirname(normalized)),
+  ]);
+  if (!isSamePath(dirname(realTaskDir), realParentDir)) {
+    throw new Error("下载目录已被重定向");
+  }
+  return realTaskDir;
+}
+
+export async function resolveSafeFileInDir(filePath: string, dirPath: string): Promise<string> {
+  const normalizedFile = resolve(filePath);
+  const normalizedDir = resolve(dirPath);
+  const info = await lstat(normalizedFile);
+  if (info.isSymbolicLink() || !info.isFile()) {
+    throw new Error("文件路径无效");
+  }
+  const [realFile, realDir] = await Promise.all([
+    realpath(normalizedFile),
+    realpath(normalizedDir),
+  ]);
+  if (!isSamePath(dirname(realFile), realDir)) {
+    throw new Error("文件路径无效");
+  }
+  return realFile;
 }
 
 export function parseProgress(line: string) {
@@ -437,8 +479,7 @@ export async function download(
   const thumb = pickThumbnail(info);
   if (thumb) onThumbnail?.(thumb);
   await mkdir(task.dir, { recursive: true });
-  const realTaskDir = await realpath(task.dir);
-  if (!isSamePath(realTaskDir, task.dir)) throw new Error("下载目录已被重定向");
+  const realTaskDir = await resolveSafeTaskDir(task.dir);
   const subTrack = pickSubTrack(info, task.options.sourceLang);
   const subArgs = subTrack
     ? [subTrack.flag, "--sub-langs", subTrack.lang, "--sub-format", "vtt/srt"]
@@ -446,6 +487,8 @@ export async function download(
   const filter = quality === "best" ? "" : "[height<=?" + quality + "]";
   let output = "",
     last = 0;
+  const pathLib = process.platform === "win32" ? win32 : posix;
+  const candidateLines: string[] = [];
   await run(
     yt,
     [
@@ -482,13 +525,39 @@ export async function download(
             last = Date.now();
             update(p);
           }
-        } else if (isOutputInTaskDir(line, task.dir)) output = line.trim();
+        } else {
+          const trimmed = line.trim();
+          if (!trimmed) return;
+          if (isOutputInTaskDir(trimmed, task.dir) || isOutputInTaskDir(trimmed, realTaskDir)) {
+            output = trimmed;
+          } else {
+            const clean = stripWinExtendedPrefix(trimmed, process.platform);
+            if (pathLib.isAbsolute(clean)) {
+              candidateLines.push(clean);
+              if (candidateLines.length > 32) candidateLines.shift();
+            }
+          }
+        }
       },
     },
   );
-  if (!output || !isSamePath(dirname(await realpath(output)), realTaskDir))
-    throw new Error("yt-dlp 未返回任务目录中的视频");
-  return realpath(output);
+  if (output) {
+    try {
+      return await resolveSafeFileInDir(output, realTaskDir);
+    } catch {
+      throw new Error("yt-dlp 未返回任务目录中的视频");
+    }
+  }
+  for (let i = candidateLines.length - 1; i >= 0; i--) {
+    const clean = candidateLines[i]!;
+    if (/\.(?:vtt|srt|part|ytdl|json)$/i.test(clean)) continue;
+    try {
+      return await resolveSafeFileInDir(clean, realTaskDir);
+    } catch {
+      // try previous candidate
+    }
+  }
+  throw new Error("yt-dlp 未返回任务目录中的视频");
 }
 export async function readSubs(file: string) {
   const cues = parseSubtitles(await readFile(file, "utf8"));
@@ -518,8 +587,13 @@ export async function subtitles(
   for (const lang of langOrder) {
     const name = native.find((n) => n.toLowerCase().startsWith("source." + lang));
     if (name) {
-      const path = await realpath(join(task.dir, name));
-      if (!isSamePath(dirname(path), await realpath(task.dir))) throw new Error("字幕路径无效");
+      let path: string;
+      try {
+        const safeDir = task.url ? await resolveSafeTaskDir(task.dir) : await realpath(task.dir);
+        path = await resolveSafeFileInDir(join(task.dir, name), safeDir);
+      } catch {
+        throw new Error("字幕路径无效");
+      }
       const cues = await readSubs(path);
       if (lang === "zh" && targetLang === "zh-CN")
         for (const c of cues) {

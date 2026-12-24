@@ -42,6 +42,8 @@ import {
   options,
   probeUrl,
   readSubs,
+  resolveSafeFileInDir,
+  resolveSafeTaskDir,
   subtitles,
 } from "./ytdlp-runner";
 
@@ -152,12 +154,18 @@ export class VideoXService {
       !task.file ||
       !task.meta ||
       !/\.(mp4|mkv|mov|m4v|webm)$/i.test(task.file) ||
-      (task.url && basename(task.dir) !== id) ||
-      !isSamePath(dirname(task.file), task.dir) ||
-      !isSamePath(await realpath(task.file), task.file)
+      (task.url &&
+        (process.platform === "win32"
+          ? basename(task.dir).toLowerCase() !== id.toLowerCase()
+          : basename(task.dir) !== id))
     )
       throw new Error("视频路径无效或文件已移动");
-    return task.file;
+    try {
+      const safeDir = task.url ? await resolveSafeTaskDir(task.dir) : await realpath(task.dir);
+      return await resolveSafeFileInDir(task.file, safeDir);
+    } catch {
+      throw new Error("视频路径无效或文件已移动");
+    }
   }
   private postersDir() {
     return join(app.getPath("userData"), "videox", "posters");
@@ -326,7 +334,13 @@ export class VideoXService {
     const title = this.progress.get(id)?.title ?? task.title;
     this.progress.delete(id);
     await this.patch(id, { title, file, dir: dirname(file), state: "extracting_subs" });
-    if (task.url && basename(dirname(file)) !== id) throw new Error("下载目录无效");
+    if (
+      task.url &&
+      (process.platform === "win32"
+        ? basename(dirname(file)).toLowerCase() !== id.toLowerCase()
+        : basename(dirname(file)) !== id)
+    )
+      throw new Error("下载目录无效");
     const meta = await probeVideo(file, this.caps, signal);
     const cues = await subtitles(task, file, this.caps, signal, lang.targetLang);
     await this.patch(id, { meta });
@@ -930,9 +944,14 @@ export class VideoXService {
               if (!filePath.toLowerCase().endsWith("." + format))
                 throw new Error("文件扩展名与导出格式不一致");
               const target = resolve(await realpath(dirname(filePath)), basename(filePath));
-              if (this.outputs.has(target) || store.state.tasks.some((t) => t.file === target))
+              const outputKey = process.platform === "win32" ? target.toLowerCase() : target;
+              if (
+                this.outputs.has(outputKey) ||
+                isSamePath(file, target) ||
+                store.state.tasks.some((t) => (t.file ? isSamePath(t.file, target) : false))
+              )
                 throw new Error("不能覆盖源视频或正在导出的文件");
-              this.outputs.add(target);
+              this.outputs.add(outputKey);
               try {
                 await exportVideo(
                   file,
@@ -945,7 +964,7 @@ export class VideoXService {
                 );
                 return this.t("main.service.exportedTo", { path: target });
               } finally {
-                this.outputs.delete(target);
+                this.outputs.delete(outputKey);
               }
             }
           }
