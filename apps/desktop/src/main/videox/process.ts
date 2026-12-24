@@ -7,6 +7,37 @@ interface RunOptions {
   line?: (line: string) => void;
   chunk?: (data: Buffer) => void;
 }
+export function isWindowsBatchFile(
+  bin: string,
+  platform: NodeJS.Platform = process.platform,
+): boolean {
+  return platform === "win32" && /\.(?:cmd|bat)$/i.test(bin);
+}
+
+function quoteCmdArg(value: string): string {
+  if (/[\r\n\0"]/.test(value)) {
+    throw new Error("Windows 批处理参数包含不支持的控制字符或双引号");
+  }
+  return `"${value.replace(/(\\+)$/, "$1$1")}"`;
+}
+
+export function buildSpawnSpec(
+  bin: string,
+  args: string[],
+  platform: NodeJS.Platform = process.platform,
+  comspec: string | undefined = process.env.ComSpec ?? process.env.COMSPEC,
+): { command: string; args: string[]; windowsVerbatimArguments?: boolean } {
+  if (!isWindowsBatchFile(bin, platform)) {
+    return { command: bin, args };
+  }
+  const cmdLine = [bin, ...args].map(quoteCmdArg).join(" ");
+  return {
+    command: comspec?.trim() || "cmd.exe",
+    args: ["/d", "/s", "/c", `"${cmdLine}"`],
+    windowsVerbatimArguments: true,
+  };
+}
+
 export function run(
   bin: string,
   args: string[],
@@ -15,10 +46,12 @@ export function run(
   signal?.throwIfAborted();
   return new Promise((resolve, reject) => {
     const grouped = process.platform !== "win32";
-    const child = spawn(bin, args, {
+    const spec = buildSpawnSpec(bin, args);
+    const child = spawn(spec.command, spec.args, {
       cwd,
       detached: grouped,
       windowsHide: true,
+      windowsVerbatimArguments: spec.windowsVerbatimArguments,
       stdio: ["ignore", "pipe", "pipe"],
     });
     let stdout = "",

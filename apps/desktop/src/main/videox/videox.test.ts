@@ -1,12 +1,24 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  realpath,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { afterEach, test } from "node:test";
+import type { BinaryCapabilities, VideoTask } from "@snap/core";
 import { endpoint } from "./llm-translator";
 import { run } from "./process";
 import { atomic, Store, validId } from "./store";
 import {
+  download,
   extForImageMime,
   fetchFirstThumbnail,
   fetchThumbnail,
@@ -18,6 +30,8 @@ import {
   pickThumbnail,
   pickThumbnails,
   readSubs,
+  resolveSafeFileInDir,
+  resolveSafeTaskDir,
 } from "./ytdlp-runner";
 
 const dirs: string[] = [];
@@ -250,7 +264,7 @@ test("store backfills default translation languages and validates download langu
   });
 });
 
-test("isOutputInTaskDir and isSamePath handle Windows backslashes, drive casing, and block traversal", () => {
+test("isOutputInTaskDir and isSamePath handle Windows backslashes, drive casing, extended paths, and block traversal", () => {
   const winDir = "C:\\Users\\alice\\Downloads\\VideoX\\12345678-1234-1234-1234-1234567890ab";
   assert.equal(isOutputInTaskDir(`${winDir}\\source.mp4`, winDir, "win32"), true);
   assert.equal(
@@ -261,14 +275,202 @@ test("isOutputInTaskDir and isSamePath handle Windows backslashes, drive casing,
     ),
     true,
   );
+  assert.equal(
+    isOutputInTaskDir(
+      "c:/Users/alice/Downloads/VideoX/12345678-1234-1234-1234-1234567890ab/source.mp4",
+      winDir,
+      "win32",
+    ),
+    true,
+  );
+  assert.equal(isOutputInTaskDir(`\\\\?\\${winDir}\\source.mp4`, winDir, "win32"), true);
+  assert.equal(isOutputInTaskDir(`${winDir}\\..source.mp4`, winDir, "win32"), true);
   assert.equal(isOutputInTaskDir(`${winDir}-evil\\source.mp4`, winDir, "win32"), false);
   assert.equal(isOutputInTaskDir(`${winDir}\\nested\\source.mp4`, winDir, "win32"), false);
   assert.equal(isOutputInTaskDir(`${winDir}\\..\\escape.mp4`, winDir, "win32"), false);
+  assert.equal(isOutputInTaskDir("source.mp4", winDir, "win32"), false);
+  assert.equal(isOutputInTaskDir("C:source.mp4", winDir, "win32"), false);
   assert.equal(isSamePath(winDir, winDir.toLowerCase(), "win32"), true);
+  assert.equal(isSamePath(`\\\\?\\${winDir}`, winDir, "win32"), true);
 
   const macDir = "/Users/alice/Downloads/VideoX/12345678-1234-1234-1234-1234567890ab";
   assert.equal(isOutputInTaskDir(`${macDir}/source.mp4`, macDir, "darwin"), true);
   assert.equal(isOutputInTaskDir(`${macDir}-evil/source.mp4`, macDir, "darwin"), false);
   assert.equal(isOutputInTaskDir(`${macDir}/../escape.mp4`, macDir, "darwin"), false);
+  assert.equal(isOutputInTaskDir("source.mp4", macDir, "darwin"), false);
   assert.equal(isSamePath(macDir, `${macDir}/`, "darwin"), true);
+});
+
+test("resolveSafeTaskDir and resolveSafeFileInDir allow parent symlinks while blocking symlink escapes", async () => {
+  const root = await directory();
+  const realDownloads = join(root, "real-downloads");
+  const linkDownloads = join(root, "link-downloads");
+  const taskId = "12345678-1234-1234-1234-1234567890ab";
+  const realTaskDir = join(realDownloads, "VideoX", taskId);
+  const linkTaskDir = join(linkDownloads, "VideoX", taskId);
+  const outsideDir = join(root, "outside");
+
+  await mkdir(realTaskDir, { recursive: true });
+  await mkdir(join(realTaskDir, "nested"), { recursive: true });
+  await mkdir(outsideDir, { recursive: true });
+  await symlink(realDownloads, linkDownloads, process.platform === "win32" ? "junction" : "dir");
+
+  const realVideo = join(realTaskDir, "source.mp4");
+  const linkVideo = join(linkTaskDir, "source.mp4");
+  const nestedVideo = join(realTaskDir, "nested", "source.mp4");
+  const outsideVideo = join(outsideDir, "secret.mp4");
+  await writeFile(realVideo, "mp4-bytes", "utf8");
+  await writeFile(nestedVideo, "nested-bytes", "utf8");
+  await writeFile(outsideVideo, "outside-bytes", "utf8");
+
+  // Parent directory symlink (and Windows 8.3 short paths in tmpdir) must be accepted
+  const canonicalTaskDir = await realpath(realTaskDir);
+  const canonicalVideo = await realpath(realVideo);
+  assert.equal(isSamePath(await resolveSafeTaskDir(linkTaskDir), canonicalTaskDir), true);
+  assert.equal(
+    isSamePath(await resolveSafeFileInDir(linkVideo, linkTaskDir), canonicalVideo),
+    true,
+  );
+  assert.equal(
+    isSamePath(await resolveSafeFileInDir(realVideo, linkTaskDir), canonicalVideo),
+    true,
+  );
+
+  if (process.platform === "win32") {
+    const lowerDriveDir = linkTaskDir[0]!.toLowerCase() + linkTaskDir.slice(1);
+    const upperDriveFile = linkVideo[0]!.toUpperCase() + linkVideo.slice(1);
+    assert.equal(isSamePath(await resolveSafeTaskDir(lowerDriveDir), canonicalTaskDir), true);
+    assert.equal(
+      isSamePath(await resolveSafeFileInDir(upperDriveFile, lowerDriveDir), canonicalVideo),
+      true,
+    );
+  }
+
+  // Task dir itself replaced by a symlink/junction (with or without trailing slash) must be rejected
+  const redirectedTaskDir = join(realDownloads, "VideoX", "redirected-task");
+  await symlink(outsideDir, redirectedTaskDir, process.platform === "win32" ? "junction" : "dir");
+  await assert.rejects(() => resolveSafeTaskDir(redirectedTaskDir), /重定向/);
+  await assert.rejects(() => resolveSafeTaskDir(`${redirectedTaskDir}${sep}`), /重定向/);
+
+  // Traversal, nested paths, and directory targets must be rejected
+  await assert.rejects(
+    () =>
+      resolveSafeFileInDir(
+        join(realTaskDir, "..", "..", "..", "outside", "secret.mp4"),
+        realTaskDir,
+      ),
+    /路径无效/,
+  );
+  await assert.rejects(() => resolveSafeFileInDir(nestedVideo, realTaskDir), /路径无效/);
+  await assert.rejects(() => resolveSafeFileInDir(realTaskDir, realTaskDir), /路径无效/);
+
+  // File symlink escaping task dir must be rejected (skip only if unprivileged Windows forbids file symlinks)
+  const escapedLink = join(realTaskDir, "escaped.mp4");
+  let createdFileSymlink = false;
+  try {
+    await symlink(outsideVideo, escapedLink, "file");
+    createdFileSymlink = true;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== "EPERM") throw err;
+  }
+  if (createdFileSymlink) {
+    await assert.rejects(() => resolveSafeFileInDir(escapedLink, realTaskDir), /路径无效/);
+  }
+});
+
+test("download accepts parent-symlinked task dir with canonical yt-dlp output and rejects redirected task dir", async () => {
+  const root = await directory();
+  const binDir = join(root, "bin");
+  const realDownloads = join(root, "real-downloads");
+  const linkDownloads = join(root, "link-downloads");
+  const outsideDir = join(root, "outside");
+  const taskId = "12345678-1234-1234-1234-1234567890ab";
+
+  await Promise.all([
+    mkdir(binDir, { recursive: true }),
+    mkdir(realDownloads, { recursive: true }),
+    mkdir(outsideDir, { recursive: true }),
+  ]);
+  await symlink(realDownloads, linkDownloads, process.platform === "win32" ? "junction" : "dir");
+
+  const fakeScriptPath = join(binDir, "fake-ytdlp.mjs");
+  await writeFile(
+    fakeScriptPath,
+    `
+    import { realpathSync, writeFileSync } from "node:fs";
+    import { join } from "node:path";
+    const args = process.argv.slice(2);
+    if (args.includes("--dump-single-json")) {
+      console.log(JSON.stringify({ title: "Cross Platform Demo" }));
+      process.exit(0);
+    }
+    const pIdx = args.indexOf("-P");
+    const targetDir = pIdx >= 0 ? args[pIdx + 1] : "";
+    const outFile = join(realpathSync(targetDir), "source.mp4");
+    writeFileSync(outFile, "fake-mp4-data");
+    console.log("vx| 100.0%| 10MiB/s|00:00| 1MiB");
+    console.log(outFile);
+    `,
+    "utf8",
+  );
+
+  let fakeYtDlp: string;
+  if (process.platform === "win32") {
+    fakeYtDlp = join(binDir, "yt-dlp.cmd");
+    await writeFile(fakeYtDlp, `@echo off\r\n"${process.execPath}" "%~dp0fake-ytdlp.mjs" %*\r\n`);
+  } else {
+    fakeYtDlp = join(binDir, "yt-dlp");
+    await writeFile(
+      fakeYtDlp,
+      `#!/bin/sh\nexec "${process.execPath}" "$(dirname "$0")/fake-ytdlp.mjs" "$@"\n`,
+      "utf8",
+    );
+    await chmod(fakeYtDlp, 0o755);
+  }
+
+  const caps: BinaryCapabilities = {
+    ffmpeg: { path: process.execPath, version: "7.1", libass: true },
+    ffprobe: { path: process.execPath, version: "7.1" },
+    "yt-dlp": { path: fakeYtDlp, version: "2026.03.17", arc: false },
+    mlx_whisper: { error: "未安装" },
+    whisper: { error: "未安装" },
+  };
+
+  const baseTask: VideoTask = {
+    id: taskId,
+    url: "https://example.com/watch?v=abc&t=12",
+    title: "Pending",
+    dir: join(linkDownloads, "VideoX", taskId),
+    options: {
+      quality: "1080",
+      format: "mp4",
+      cookies: false,
+      browser: "chrome",
+      autoTranslate: false,
+      asr: "off",
+    },
+    state: "downloading",
+    progress: 0,
+    count: 0,
+    reviewed: 0,
+    revision: 0,
+  };
+
+  const patches: Partial<VideoTask>[] = [];
+  const downloaded = await download(baseTask, caps, new AbortController().signal, (p) =>
+    patches.push(p),
+  );
+  const expectedFile = await realpath(join(realDownloads, "VideoX", taskId, "source.mp4"));
+  assert.equal(isSamePath(downloaded, expectedFile), true);
+  assert.ok(patches.some((p) => p.title === "Cross Platform Demo"));
+  assert.ok(patches.some((p) => p.progress === 100));
+
+  // Redirected task dir itself must fail before invoking download
+  const redirectedDir = join(realDownloads, "VideoX", "redirected-download");
+  await symlink(outsideDir, redirectedDir, process.platform === "win32" ? "junction" : "dir");
+  await assert.rejects(
+    () =>
+      download({ ...baseTask, dir: redirectedDir }, caps, new AbortController().signal, () => {}),
+    /重定向/,
+  );
 });

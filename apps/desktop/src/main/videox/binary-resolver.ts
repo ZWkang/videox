@@ -1,10 +1,30 @@
-import { access, constants, realpath } from "node:fs/promises";
+import { access, constants, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
-import { delimiter, join, posix, resolve, win32 } from "node:path";
+import { delimiter, dirname, join, posix, resolve, win32 } from "node:path";
 import type { BinaryCapabilities, BinaryName } from "@snap/core";
 import { run } from "./process";
 
 const DEFAULT_WIN_PATHEXT = [".exe", ".cmd", ".bat", ".com"] as const;
+const SPAWNABLE_WIN_EXTS = new Set<string>(DEFAULT_WIN_PATHEXT);
+
+function getEnvValue(
+  env: NodeJS.ProcessEnv,
+  key: string,
+  platform: NodeJS.Platform,
+): string | undefined {
+  if (platform !== "win32") return env[key];
+  const lower = key.toLowerCase();
+  for (const [k, v] of Object.entries(env)) {
+    if (k.toLowerCase() === lower && v !== undefined) return v;
+  }
+  return undefined;
+}
+
+function normalizeComparablePath(filePath: string, platform: NodeJS.Platform): string {
+  if (platform !== "win32") return posix.resolve(filePath);
+  const stripped = filePath.replace(/^\\\\\?\\(?=[a-zA-Z]:[\\/])/, "");
+  return win32.resolve(stripped).toLowerCase();
+}
 
 export function candidateFileNames(
   name: string,
@@ -16,10 +36,19 @@ export function candidateFileNames(
   const parsed = (pathext ?? "")
     .split(";")
     .map((ext) => ext.trim().toLowerCase())
-    .filter((ext) => ext.startsWith(".") && ext.length > 1);
+    .filter((ext) => SPAWNABLE_WIN_EXTS.has(ext));
   const ordered = [".exe", ...parsed.filter((ext) => ext !== ".exe"), ...DEFAULT_WIN_PATHEXT];
   const uniqueExts = [...new Set(ordered)];
   return [...uniqueExts.map((ext) => `${name}${ext}`), name];
+}
+
+export function jsRuntimeFileNames(
+  runtime: "deno" | "node" | "bun",
+  platform: NodeJS.Platform = process.platform,
+  pathext: string | undefined = process.env.PATHEXT,
+): string[] {
+  const names = candidateFileNames(runtime, platform, pathext);
+  return platform === "win32" ? names.filter((n) => /\.(?:exe|cmd|bat|com)$/i.test(n)) : names;
 }
 
 export function buildSearchDirs(options: {
@@ -34,9 +63,15 @@ export function buildSearchDirs(options: {
   const home = options.homeDir ?? homedir();
   const pathLib = platform === "win32" ? win32 : posix;
   const pathSep = platform === "win32" ? ";" : delimiter;
-  const envPathEntries = (env.PATH ?? env.Path ?? "")
+  const rawPath = getEnvValue(env, "PATH", platform) ?? "";
+  const envPathEntries = rawPath
     .split(pathSep)
-    .map((entry) => entry.trim())
+    .map((entry) => {
+      const trimmed = entry.trim();
+      return platform === "win32" && trimmed.startsWith('"') && trimmed.endsWith('"')
+        ? trimmed.slice(1, -1).trim()
+        : trimmed;
+    })
     .filter((entry) => entry.length > 0 && pathLib.isAbsolute(entry));
 
   const extraDirs: string[] = [];
@@ -45,8 +80,9 @@ export function buildSearchDirs(options: {
   }
 
   if (platform === "win32") {
-    const localAppData = env.LOCALAPPDATA ?? pathLib.join(home, "AppData", "Local");
-    const programData = env.ProgramData ?? "C:\\ProgramData";
+    const localAppData =
+      getEnvValue(env, "LOCALAPPDATA", platform) ?? pathLib.join(home, "AppData", "Local");
+    const programData = getEnvValue(env, "ProgramData", platform) ?? "C:\\ProgramData";
     extraDirs.push(
       ...envPathEntries,
       pathLib.join(localAppData, "Microsoft", "WinGet", "Links"),
@@ -66,43 +102,91 @@ export function buildSearchDirs(options: {
     );
   }
 
-  return [...new Set(extraDirs)];
+  const seen = new Set<string>();
+  const uniqueDirs: string[] = [];
+  for (const dir of extraDirs) {
+    const normalized = pathLib.normalize(dir);
+    const key =
+      platform === "win32"
+        ? normalized.replace(/[\\/]+$/, "").toLowerCase()
+        : normalized.replace(/\/+$/, "") || "/";
+    if (seen.has(key)) continue;
+    seen.add(key);
+    uniqueDirs.push(normalized);
+  }
+  return uniqueDirs;
+}
+
+export interface ProbeBinariesOptions {
+  readonly env?: NodeJS.ProcessEnv;
+  readonly resourcesPath?: string;
+  readonly homeDir?: string;
+  readonly cwd?: string;
+  readonly arch?: string;
+  readonly runCommand?: typeof run;
+}
+
+async function isExecutableFile(filePath: string, platform: NodeJS.Platform): Promise<boolean> {
+  const info = await stat(filePath);
+  if (!info.isFile()) return false;
+  await access(filePath, platform === "win32" ? constants.F_OK : constants.X_OK);
+  return true;
 }
 
 export async function probeBinaries(
   packaged: boolean,
   appPath: string,
   signal?: AbortSignal,
+  overrides?: ProbeBinariesOptions,
 ): Promise<BinaryCapabilities> {
   const platform = process.platform;
-  const isWin = platform === "win32";
-  const accessMode = isWin ? constants.F_OK : constants.X_OK;
+  const arch = overrides?.arch ?? process.arch;
+  const env = overrides?.env ?? process.env;
+  const resourcesPath = overrides?.resourcesPath ?? process.resourcesPath;
+  const homeDir = overrides?.homeDir ?? homedir();
+  const cwd = overrides?.cwd ?? process.cwd();
+  const runCommand = overrides?.runCommand ?? run;
+  const pathext = getEnvValue(env, "PATHEXT", platform);
   const dirs = buildSearchDirs({
     platform,
-    env: process.env,
+    env,
     packaged,
-    resourcesPath: process.resourcesPath,
-    homeDir: homedir(),
+    resourcesPath,
+    homeDir,
   });
 
-  async function isCwdDevBinary(candidate: string, fileName: string): Promise<boolean> {
-    if (!packaged) return false;
-    const cwdTarget = resolve(process.cwd(), fileName);
-    const resolvedCandidate = await realpath(candidate);
-    return isWin
-      ? cwdTarget.toLowerCase() === resolvedCandidate.toLowerCase()
-      : cwdTarget === resolvedCandidate;
+  const realCwd = packaged ? await realpath(cwd).catch(() => resolve(cwd)) : undefined;
+  const realResourcesBin =
+    packaged && resourcesPath
+      ? await realpath(join(resourcesPath, "bin")).catch(() => undefined)
+      : undefined;
+
+  async function isCwdDevBinary(candidate: string): Promise<boolean> {
+    if (!packaged || !realCwd) return false;
+    const realCwdKey = normalizeComparablePath(realCwd, platform);
+    const realResourcesBinKey = realResourcesBin
+      ? normalizeComparablePath(realResourcesBin, platform)
+      : undefined;
+    const candidateDirKey = normalizeComparablePath(await realpath(dirname(candidate)), platform);
+    const targetDirKey = normalizeComparablePath(dirname(await realpath(candidate)), platform);
+    if (
+      realResourcesBinKey &&
+      (candidateDirKey === realResourcesBinKey || targetDirKey === realResourcesBinKey)
+    ) {
+      return false;
+    }
+    return candidateDirKey === realCwdKey || targetDirKey === realCwdKey;
   }
 
   async function findJsRuntime(): Promise<string | undefined> {
     for (const rt of ["deno", "node", "bun"] as const) {
-      const fileNames = candidateFileNames(rt, platform);
+      const fileNames = jsRuntimeFileNames(rt, platform, pathext);
       for (const dir of dirs) {
         for (const fileName of fileNames) {
           const candidate = join(dir, fileName);
           try {
-            await access(candidate, accessMode);
-            if (await isCwdDevBinary(candidate, fileName)) continue;
+            if (!(await isExecutableFile(candidate, platform))) continue;
+            if (await isCwdDevBinary(candidate)) continue;
             return `${rt}:${candidate}`;
           } catch {
             // try next
@@ -116,17 +200,19 @@ export async function probeBinaries(
   async function probe(name: BinaryName): Promise<BinaryCapabilities[BinaryName]> {
     const errors: string[] = [];
     const asr = name === "mlx_whisper" || name === "whisper";
-    const fileNames = candidateFileNames(name, platform);
+    const fileNames = candidateFileNames(name, platform, pathext);
     for (const dir of dirs) {
       for (const fileName of fileNames) {
         const path = join(dir, fileName);
         try {
-          await access(path, accessMode);
-          if (await isCwdDevBinary(path, fileName)) continue;
+          if (!(await isExecutableFile(path, platform))) continue;
+          if (await isCwdDevBinary(path)) continue;
           const version = (
-            await run(path, [asr ? "--help" : name === "yt-dlp" ? "--version" : "-version"], {
-              signal,
-            })
+            await runCommand(
+              path,
+              [asr ? "--help" : name === "yt-dlp" ? "--version" : "-version"],
+              { signal },
+            )
           )
             .trim()
             .split(/\r?\n/)[0];
@@ -137,12 +223,12 @@ export async function probeBinaries(
             arc:
               name === "yt-dlp"
                 ? /\barc\b/i.test(
-                    (await run(path, ["--ignore-config", "--help"], { signal }))
+                    (await runCommand(path, ["--ignore-config", "--help"], { signal }))
                       .split("--cookies-from-browser BROWSER")[1]
                       ?.split("Optionally")[0] ?? "",
                   )
                 : undefined,
-            libass: name === "ffmpeg" ? await supportsAss(path, signal) : undefined,
+            libass: name === "ffmpeg" ? await supportsAss(path, runCommand, signal) : undefined,
             jsRuntime: name === "yt-dlp" ? await findJsRuntime() : undefined,
           };
         } catch (e) {
@@ -160,10 +246,10 @@ export async function probeBinaries(
     probe("mlx_whisper"),
     probe("whisper"),
   ]);
-  if (ffmpeg.path && !ffmpeg.libass && platform === "darwin" && process.arch === "arm64") {
+  if (ffmpeg.path && !ffmpeg.libass && platform === "darwin" && arch === "arm64") {
     const path = join(appPath, "node_modules/@ffmpeg-installer/darwin-arm64/ffmpeg");
     try {
-      if (await supportsAss(path, signal)) ffmpeg.burnPath = path;
+      if (await supportsAss(path, runCommand, signal)) ffmpeg.burnPath = path;
       else ffmpeg.error = "MP4 烧录需要 libass";
     } catch (e) {
       signal?.throwIfAborted();
@@ -172,8 +258,8 @@ export async function probeBinaries(
   }
   return { ffmpeg, ffprobe, "yt-dlp": yt, mlx_whisper: mlx, whisper };
 }
-async function supportsAss(path: string, signal?: AbortSignal) {
-  return /\sass\s+V->V/.test(await run(path, ["-hide_banner", "-filters"], { signal }));
+async function supportsAss(path: string, runCommand: typeof run, signal?: AbortSignal) {
+  return /\sass\s+V->V/.test(await runCommand(path, ["-hide_banner", "-filters"], { signal }));
 }
 export function binary(caps: BinaryCapabilities, name: BinaryName) {
   const cap = caps[name];
