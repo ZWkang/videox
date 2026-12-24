@@ -1,6 +1,6 @@
 import { mkdir, mkdtemp, readFile, readdir, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, posix, win32 } from "node:path";
 import {
   DEFAULT_TARGET_LANG,
   isTranslationSourceLang,
@@ -372,6 +372,34 @@ export async function probeUrl(
   };
 }
 
+export function isSamePath(
+  a: string,
+  b: string,
+  platform: NodeJS.Platform = process.platform,
+): boolean {
+  const pathLib = platform === "win32" ? win32 : posix;
+  const na = pathLib.resolve(a);
+  const nb = pathLib.resolve(b);
+  return platform === "win32" ? na.toLowerCase() === nb.toLowerCase() : na === nb;
+}
+
+export function isOutputInTaskDir(
+  line: string,
+  taskDir: string,
+  platform: NodeJS.Platform = process.platform,
+): boolean {
+  const trimmed = line.trim();
+  if (!trimmed || !taskDir) return false;
+  const pathLib = platform === "win32" ? win32 : posix;
+  const normDir = pathLib.normalize(taskDir);
+  const normLine = pathLib.normalize(trimmed);
+  const rel = pathLib.relative(normDir, normLine);
+  if (!rel || rel === "." || rel.startsWith("..") || pathLib.isAbsolute(rel)) {
+    return false;
+  }
+  return !rel.includes(pathLib.sep) && !rel.includes("/") && !rel.includes("\\");
+}
+
 export function parseProgress(line: string) {
   const [prefix, pct, speed, eta, total] = line.split("|").map((s) => s.trim());
   if (prefix !== "vx" || !pct) return;
@@ -409,7 +437,8 @@ export async function download(
   const thumb = pickThumbnail(info);
   if (thumb) onThumbnail?.(thumb);
   await mkdir(task.dir, { recursive: true });
-  if ((await realpath(task.dir)) !== task.dir) throw new Error("下载目录已被重定向");
+  const realTaskDir = await realpath(task.dir);
+  if (!isSamePath(realTaskDir, task.dir)) throw new Error("下载目录已被重定向");
   const subTrack = pickSubTrack(info, task.options.sourceLang);
   const subArgs = subTrack
     ? [subTrack.flag, "--sub-langs", subTrack.lang, "--sub-format", "vtt/srt"]
@@ -453,11 +482,11 @@ export async function download(
             last = Date.now();
             update(p);
           }
-        } else if (line.startsWith(task.dir + "/")) output = line;
+        } else if (isOutputInTaskDir(line, task.dir)) output = line.trim();
       },
     },
   );
-  if (!output || dirname(await realpath(output)) !== (await realpath(task.dir)))
+  if (!output || !isSamePath(dirname(await realpath(output)), realTaskDir))
     throw new Error("yt-dlp 未返回任务目录中的视频");
   return realpath(output);
 }
@@ -490,7 +519,7 @@ export async function subtitles(
     const name = native.find((n) => n.toLowerCase().startsWith("source." + lang));
     if (name) {
       const path = await realpath(join(task.dir, name));
-      if (dirname(path) !== (await realpath(task.dir))) throw new Error("字幕路径无效");
+      if (!isSamePath(dirname(path), await realpath(task.dir))) throw new Error("字幕路径无效");
       const cues = await readSubs(path);
       if (lang === "zh" && targetLang === "zh-CN")
         for (const c of cues) {

@@ -15,15 +15,42 @@ export function run(
   signal?.throwIfAborted();
   return new Promise((resolve, reject) => {
     const grouped = process.platform !== "win32";
-    const child = spawn(bin, args, { cwd, detached: grouped, stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(bin, args, {
+      cwd,
+      detached: grouped,
+      windowsHide: true,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
     let stdout = "",
       stderr = "",
       failure: Error | undefined,
       timer: ReturnType<typeof setTimeout> | undefined;
     function kill(sig: NodeJS.Signals) {
       if (!child.pid) return;
+      if (!grouped) {
+        try {
+          const killer = spawn("taskkill", ["/F", "/T", "/PID", String(child.pid)], {
+            stdio: "ignore",
+            windowsHide: true,
+          });
+          killer.on("error", () => {
+            try {
+              if (child.pid) process.kill(child.pid, sig);
+            } catch {
+              // ignore already exited
+            }
+          });
+        } catch {
+          try {
+            process.kill(child.pid, sig);
+          } catch {
+            // ignore already exited
+          }
+        }
+        return;
+      }
       try {
-        process.kill(grouped ? -child.pid : child.pid, sig);
+        process.kill(-child.pid, sig);
       } catch (e) {
         if ((e as NodeJS.ErrnoException).code !== "ESRCH") {
           failure = e as Error;

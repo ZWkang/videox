@@ -27,6 +27,7 @@ import {
   Toaster,
   TooltipProvider,
 } from "@snap/design";
+import { IS_MAC } from "../lib/platform";
 import { IconBtn } from "@snap/design/pages/videox/app/kit";
 import { lookVars } from "../../../../../../packages/design/src/pages/videox/app/look";
 import { cn } from "../../../../../../packages/design/src/lib/utils";
@@ -273,7 +274,12 @@ function VideoXDesktopShell({
       >
         {/* Unified Desktop Titlebar */}
         <header className="flex h-[44px] shrink-0 items-center gap-3 border-b border-(--hair) bg-(--side) px-3 [-webkit-app-region:drag] [&_button]:[-webkit-app-region:no-drag]">
-          <div className="flex w-[196px] shrink-0 items-center gap-2 pl-[72px]">
+          <div
+            className={cn(
+              "flex w-[196px] shrink-0 items-center gap-2",
+              IS_MAC ? "pl-[72px]" : "pl-1",
+            )}
+          >
             <Logo />
             <span className="text-[13.5px] font-semibold tracking-[-0.01em]">VideoX</span>
           </div>
@@ -293,7 +299,13 @@ function VideoXDesktopShell({
               <SearchIcon className="size-3.5 shrink-0" />
               <span className="truncate">{t("app.search.trigger")}</span>
               <span className="ml-auto flex items-center gap-0.5 font-mono text-[10.5px] opacity-80">
-                <CommandIcon className="size-2.5" />K
+                {IS_MAC ? (
+                  <>
+                    <CommandIcon className="size-2.5" />K
+                  </>
+                ) : (
+                  "Ctrl K"
+                )}
               </span>
             </button>
 

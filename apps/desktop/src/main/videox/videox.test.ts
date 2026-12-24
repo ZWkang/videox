@@ -10,6 +10,8 @@ import {
   extForImageMime,
   fetchFirstThumbnail,
   fetchThumbnail,
+  isOutputInTaskDir,
+  isSamePath,
   options,
   parseProgress,
   pickSubTrack,
@@ -246,4 +248,27 @@ test("store backfills default translation languages and validates download langu
     flag: "--write-subs",
     lang: "ko",
   });
+});
+
+test("isOutputInTaskDir and isSamePath handle Windows backslashes, drive casing, and block traversal", () => {
+  const winDir = "C:\\Users\\alice\\Downloads\\VideoX\\12345678-1234-1234-1234-1234567890ab";
+  assert.equal(isOutputInTaskDir(`${winDir}\\source.mp4`, winDir, "win32"), true);
+  assert.equal(
+    isOutputInTaskDir(
+      "c:\\Users\\alice\\Downloads\\VideoX\\12345678-1234-1234-1234-1234567890ab\\source.mkv",
+      winDir,
+      "win32",
+    ),
+    true,
+  );
+  assert.equal(isOutputInTaskDir(`${winDir}-evil\\source.mp4`, winDir, "win32"), false);
+  assert.equal(isOutputInTaskDir(`${winDir}\\nested\\source.mp4`, winDir, "win32"), false);
+  assert.equal(isOutputInTaskDir(`${winDir}\\..\\escape.mp4`, winDir, "win32"), false);
+  assert.equal(isSamePath(winDir, winDir.toLowerCase(), "win32"), true);
+
+  const macDir = "/Users/alice/Downloads/VideoX/12345678-1234-1234-1234-1234567890ab";
+  assert.equal(isOutputInTaskDir(`${macDir}/source.mp4`, macDir, "darwin"), true);
+  assert.equal(isOutputInTaskDir(`${macDir}-evil/source.mp4`, macDir, "darwin"), false);
+  assert.equal(isOutputInTaskDir(`${macDir}/../escape.mp4`, macDir, "darwin"), false);
+  assert.equal(isSamePath(macDir, `${macDir}/`, "darwin"), true);
 });

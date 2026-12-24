@@ -38,6 +38,7 @@ import {
   extForImageMime,
   fetchFirstThumbnail,
   fetchThumbnail,
+  isSamePath,
   options,
   probeUrl,
   readSubs,
@@ -152,8 +153,8 @@ export class VideoXService {
       !task.meta ||
       !/\.(mp4|mkv|mov|m4v|webm)$/i.test(task.file) ||
       (task.url && basename(task.dir) !== id) ||
-      dirname(task.file) !== task.dir ||
-      (await realpath(task.file)) !== task.file
+      !isSamePath(dirname(task.file), task.dir) ||
+      !isSamePath(await realpath(task.file), task.file)
     )
       throw new Error("视频路径无效或文件已移动");
     return task.file;
@@ -484,29 +485,42 @@ export class VideoXService {
         if (process.platform !== "darwin" || process.arch !== "arm64") {
           throw new Error("mlx-whisper 仅支持 Apple Silicon (M 系列芯片) Mac");
         }
-        const uvCandidates = [
-          join(homedir(), ".local/bin/uv"),
-          "/opt/homebrew/bin/uv",
-          "/usr/local/bin/uv",
+        const searchDirs = [
+          join(homedir(), ".local/bin"),
+          "/opt/homebrew/bin",
+          "/usr/local/bin",
+          "/opt/anaconda3/bin",
+          ...(process.env.PATH ?? "").split(":").filter(Boolean),
         ];
-        let uvBin: string | undefined;
-        for (const cand of uvCandidates) {
-          try {
-            await access(cand);
-            uvBin = cand;
-            break;
-          } catch {
-            // try next
+        const findBin = async (name: string): Promise<string | undefined> => {
+          for (const dir of new Set(searchDirs)) {
+            const cand = join(dir, name);
+            try {
+              await access(cand);
+              return cand;
+            } catch {
+              // try next
+            }
           }
-        }
+          return undefined;
+        };
+        const uvBin = await findBin("uv");
+        const pipxBin = uvBin ? undefined : await findBin("pipx");
+        const pip3Bin = uvBin || pipxBin ? undefined : await findBin("pip3");
         if (uvBin) {
           await run(uvBin, ["tool", "install", "--upgrade", "mlx-whisper"], {
             signal: this.shutdown.signal,
           });
-        } else {
-          await run("/opt/anaconda3/bin/pip3", ["install", "-U", "mlx-whisper"], {
+        } else if (pipxBin) {
+          await run(pipxBin, ["install", "--force", "mlx-whisper"], {
             signal: this.shutdown.signal,
           });
+        } else if (pip3Bin) {
+          await run(pip3Bin, ["install", "-U", "mlx-whisper"], {
+            signal: this.shutdown.signal,
+          });
+        } else {
+          throw new Error("未找到 uv / pipx / pip3，请先运行 brew install uv 后重试");
         }
         await this.refresh();
         this.changed();
